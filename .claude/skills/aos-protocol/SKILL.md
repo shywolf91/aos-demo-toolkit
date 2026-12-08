@@ -49,7 +49,7 @@ Apply these to the live `VXLMap` in record order:
 | 1 Bullet / spade left | clear `(x,y,z)` |
 | 2 Spade right | clear `(x,y,z-1)`, `(x,y,z)`, `(x,y,z+1)` (vertical column of 3) |
 | 3 Grenade | clear the 3×3×3 cube centred on `(x,y,z)` |
-| BlockLine 14 | build every voxel on the 3D integer line start→end (use pyspades `cube_line` semantics; inclusive endpoints) |
+| BlockLine 14 | build every cell `aos_demo.vxl.cube_line` returns: an exact port of pyspades `cube_line` (ties step z then y over x, capped at 64 cells so a longer line drops its endpoint, stops at the map edge) |
 
 Never clear `z >= 62`. Clip to map bounds. Afterwards, floating blocks are removed server-side by connectivity checks. The server **does not** send extra packets for those, so a faithful replay has to run the same "detached chunk falls" flood-fill (pyspades `check_node`) after each destructive action. Without it, floating debris remains in reconstructed maps. Flag this approximation in any output that depends on it.
 

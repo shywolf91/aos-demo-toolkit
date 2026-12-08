@@ -40,7 +40,8 @@ After `pip install -e .` the same command is also available as `demo2mp4`.
 | `--no-viewmodel` | Hide the player's own weapon |
 | `--esp` | **Review aid:** box and name on every player, solid when in line of sight, dashed when hidden |
 | `--reveal` | **Review aid:** draw players through walls as ghosts (red enemy, cyan team) |
-| `--crf`, `--preset` | x264 quality and speed (default 20 / veryfast) |
+| `--codec` | `auto` (default: first working GPU H.264 encoder: NVENC, Quick Sync or AMF; else x264), `x264`, `nvenc`, `qsv`, `amf`, `vp9`, `av1`. VP9/AV1 default to a `.webm` output |
+| `--crf`, `--preset` | Quality on the x264 CRF scale, mapped per codec (default 20); `--preset` is x264 only (default veryfast) |
 
 `--esp` and `--reveal` are for staff reviewing a suspected wallhack. They show what an ESP cheat *would* show, so you
 can check whether the player's aim follows hidden targets. Pair them with flags from `../zhang-research`.
@@ -55,7 +56,7 @@ can check whether the player's aim follows hidden targets. Pair them with flags 
 4. **Render** (`headless/gl_renderer.py`): GPU DDA raymarch through the 512×512×64 voxel grid with fog, plus
    KV6 player and weapon models (`models.py`, `kv6.py`) and a viewmodel.
 5. **Overlay** (`headless/overlay.py`): HUD, kill feed, chat and the ESP/reveal layers.
-6. **Encode** (`headless/ffmpeg_writer.py`): raw RGB frames piped to `ffmpeg` (libx264).
+6. **Encode** (`headless/ffmpeg_writer.py`): raw RGB frames piped to `ffmpeg` (GPU H.264 when available, else libx264; VP9/AV1 on request).
 
 Remember that Z is inverted in AoS: `z = 0` is the sky and `z = 63` is the water.
 

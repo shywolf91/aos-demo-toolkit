@@ -39,8 +39,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-viewmodel", action="store_true", help="hide the player's own weapon")
     ap.add_argument("--reveal", action="store_true", help="review aid: show players through walls as ghosts (red enemy, cyan team)")
     ap.add_argument("--esp", action="store_true", help="review aid: box outline + name on every player in their team colour (solid = in line of sight, dashed = hidden)")
-    ap.add_argument("--crf", type=int, default=20)
-    ap.add_argument("--preset", default="veryfast", help="x264 preset")
+    ap.add_argument("--codec", default="auto", choices=("auto", "x264", "nvenc", "qsv", "amf", "vp9", "av1"),
+                    help="video encoder: auto = first working GPU H.264 encoder (NVENC, Quick Sync, AMF), else x264; "
+                         "vp9/av1 write .webm by default")
+    ap.add_argument("--crf", type=int, default=20, help="quality on the x264 CRF scale (mapped for other codecs)")
+    ap.add_argument("--preset", default="veryfast", help="x264 preset (x264 only)")
     a = ap.parse_args(argv)
 
     from aos_demo.reader import read_demo
@@ -72,7 +75,8 @@ def main(argv: list[str] | None = None) -> int:
             print("  " + s.describe(), file=sys.stderr)
         return 1
 
-    out = a.out or a.demo.with_name(f"{a.demo.stem}_{_safe(sess.name)}.mp4")
+    from aos_render.headless.ffmpeg_writer import default_extension
+    out = a.out or a.demo.with_name(f"{a.demo.stem}_{_safe(sess.name)}{default_extension(a.codec)}")
     from aos_render.headless.pov import NoPoseError, RenderOptions, print_progress, render_pov
 
     end = a.end
@@ -80,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
         base = max(a.start or 0.0, sess.first_pose or sess.t_join)
         end = min(end, base + a.duration) if end is not None else base + a.duration
     opts = RenderOptions(fps=a.fps, size=a.size, fov=a.fov, hud=not a.no_hud, crf=a.crf,
-                         preset=a.preset, start=a.start, end=end, drop_floating=not a.no_debris,
+                         preset=a.preset, codec=a.codec, start=a.start, end=end, drop_floating=not a.no_debris,
                          models_dir=a.models, use_models=not a.no_models, viewmodel=not a.no_viewmodel, reveal=a.reveal, esp=a.esp)
     print(f"rendering {sess.name!r} (id {sess.pid}) -> {out}", file=sys.stderr)
     try:

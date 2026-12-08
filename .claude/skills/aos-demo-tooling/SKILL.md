@@ -81,8 +81,8 @@ See [reference/evidence-repo.md](reference/evidence-repo.md) for the full `manif
 evidence/
   manifest.json            # one entry per clip; content-addressed
   labels.json              # human/model labels, many per clip
-  clips/<sha256[:2]>/<sha256>.demo.zst
-  sidecars/<sha256>.meta.json   # server HitPacket sidecar when available
+  clips/<hash[:2]>/<hash>.demo.zst      # hash = BLAKE2b-256 hex
+  sidecars/<hash>.meta.json       # server HitPacket sidecar when available
 ```
 
 ## Tests to keep green

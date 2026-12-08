@@ -27,7 +27,7 @@ Use A for "what the player saw" presentation clips. Use B for batch evidence, Di
 - **Coordinate flip for GL:** map AoS `(x, y, z)` to GL `(x, -z, y)` or similar, and keep it in one function. Never sprinkle sign flips.
 - **Fog:** the StateData/FogColour colour, with distance fog ending at about 128 blocks (the classic view distance).
 - **Map updates:** keep a dirty-column set from `VXLMap`, and re-upload only dirty columns to the 3D texture (`texture.write(..., viewport=...)`) each frame.
-- **FFmpeg pipe:** `ffmpeg -f rawvideo -pix_fmt rgb24 -s WxH -r FPS -i - -c:v libx264 -preset medium -crf 18 -pix_fmt yuv420p out.mp4`. Write `frame.tobytes()` to `proc.stdin`, flipping GL frames vertically first. `ffmpeg` is installed locally (winget Gyan.FFmpeg 8.1).
+- **FFmpeg pipe:** `ffmpeg -f rawvideo -pix_fmt rgb24 -s WxH -r FPS -i - -c:v <enc> ... -pix_fmt yuv420p out.mp4`, built by `headless/ffmpeg_writer.py`: `--codec auto` picks the first GPU H.264 encoder that opens (NVENC, Quick Sync, AMF), else libx264; `vp9`/`av1` write WebM. `--crf` is on the x264 scale and mapped per codec. Write `frame.tobytes()` to `proc.stdin`, flipping GL frames vertically first. `ffmpeg` is installed locally (winget Gyan.FFmpeg 8.1).
 
 ## Pipeline A essentials
 

@@ -1,25 +1,29 @@
 # Evidence repository schema (v1)
 
-Content-addressed by the SHA-256 of the **uncompressed, anonymized** `.demo` bytes.
+Content-addressed by the **BLAKE2b-256** digest (`hashlib.blake2b(data, digest_size=32)`, 64 hex chars) of the
+**uncompressed, anonymized** `.demo` bytes. BLAKE2b is in the stdlib and faster than SHA-256 in software.
+BLAKE3 would be faster still but needs the `blake3` package; the manifest's `"hash"` field names the algorithm, so a
+later schema can switch without guessing.
 
 ## manifest.json
 
 ```jsonc
 {
   "schema": "aos-evidence/1",
+  "hash": "blake2b-256",                  // algorithm for every id/*_hash below
   "clips": [
     {
-      "id": "3f9a…c1",                       // sha256 hex of anonymized .demo
+      "id": "3f9a…c1",                       // blake2b-256 hex of anonymized .demo
       "path": "clips/3f/3f9a…c1.demo.zst",
       "source": {
         "kind": "client" | "server",          // who recorded it
-        "origin_sha256": "…",                  // hash of the untrimmed original
+        "origin_hash": "…",                    // hash of the untrimmed original
         "server_tag": "redacted-or-name",
         "recorded_at": "2026-11-02T10:09:29Z",
         "aos_version": 3
       },
       "window": {"t_start": 812.4, "t_end": 842.4},   // in original demo time
-      "map": {"name": "EgyptBabel", "vxl_sha256": "…"},
+      "map": {"name": "EgyptBabel", "vxl_hash": "…"},
       "subjects": [ {"pid": 7, "alias": "Player07"} ],  // anonymized
       "tick_hz_median": 30.1,
       "has_hit_sidecar": true,

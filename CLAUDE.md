@@ -32,7 +32,7 @@ Dependency direction: everything depends on `aos_demo`; nothing depends on `aos_
 | `aos-demo-tooling` | `.demo` framing, keyframe trimming, VXL re-bake, anonymization, compression, evidence repo schema |
 | `aos-forensics-ml` | Δt lag/stall/jitter, packet floods, aimbot/ESP/noclip/grief features, raycasts, ML datasets |
 | `aos-rendering-viz` | Both `.demo -> .mp4` pipelines, minimaps, heatmaps, 3D time-lapses |
-| `piqueserver-checkbot` | Piqueserver script lifecycle, non-blocking recorder, HitPacket sidecar, Checkbot wiring |
+| `piqueserver-checkbot` | *Local only (gitignored), Checkbot notes partly out of date:* Piqueserver script lifecycle, non-blocking recorder, HitPacket sidecar, Checkbot wiring |
 
 | Agent (`.claude/agents/`) | Owns |
 |---|---|

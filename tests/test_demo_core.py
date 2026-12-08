@@ -62,8 +62,22 @@ def test_slerp_midpoint():
 
 
 def test_cube_line_endpoints():
-    pts = cube_line(0, 0, 0, 3, -2, 1)
-    assert pts[0] == (0, 0, 0) and pts[-1] == (3, -2, 1) and len(pts) == 7
+    pts = cube_line(10, 10, 10, 13, 8, 11)
+    assert pts[0] == (10, 10, 10) and pts[-1] == (13, 8, 11) and len(pts) == 7
+    for a, b in zip(pts, pts[1:]):  # 6-connected
+        assert sum(abs(p - q) for p, q in zip(a, b)) == 1
+
+
+def test_cube_line_matches_pyspades_quirks():
+    # Hand-traced against pyspades world_c.cpp: ties step z first, then y over x.
+    assert cube_line(0, 0, 0, 1, 1, 1) == [(0, 0, 0), (0, 0, 1), (0, 1, 1), (1, 1, 1)]
+    assert cube_line(5, 5, 5, 5, 5, 5) == [(5, 5, 5)]
+    # Leaving the map stops the walk (x/y in [0, 512), z in [0, 64)).
+    assert cube_line(0, 5, 5, -3, 5, 5) == [(0, 5, 5)]
+    assert cube_line(5, 5, 62, 5, 5, 66) == [(5, 5, 62), (5, 5, 63)]
+    # Lines are capped at 64 cells, dropping the endpoint.
+    long = cube_line(0, 0, 10, 100, 0, 10)
+    assert len(long) == 64 and long[-1] == (63, 0, 10)
 
 
 def test_floating_block_drop():

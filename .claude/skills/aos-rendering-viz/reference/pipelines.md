@@ -42,19 +42,21 @@ for (int i = 0; i < 384; ++i) {
 
 ## FFmpeg writer
 
-```python
-class FFmpegWriter:
-    def __init__(self, out, size, fps, crf=18):
-        w, h = size
-        self.p = subprocess.Popen(
-            ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
-             "-s", f"{w}x{h}", "-r", str(fps), "-i", "-",
-             "-c:v", "libx264", "-preset", "medium", "-crf", str(crf),
-             "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)],
-            stdin=subprocess.PIPE)
-    def write(self, rgb: np.ndarray) -> None: self.p.stdin.write(np.ascontiguousarray(rgb).tobytes())
-    def __exit__(self, *a): self.p.stdin.close(); self.p.wait()
+The real implementation is `demo-to-mp4/aos_render/headless/ffmpeg_writer.py`. Shape of the command:
+
 ```
+ffmpeg -f rawvideo -pix_fmt rgb24 -s WxH -r FPS -i - -c:v <encoder> <quality flags> -pix_fmt yuv420p [-movflags +faststart] out
+```
+
+| `--codec` | Encoder | Quality flags (x264 CRF `q`) |
+|---|---|---|
+| `auto` | first of nvenc → qsv → amf whose 0.1 s probe encode succeeds, else x264 | |
+| `x264` | libx264 | `-preset P -crf q` |
+| `nvenc` | h264_nvenc | `-preset p5 -rc vbr -cq q -b:v 0` |
+| `qsv` | h264_qsv | `-global_quality q` |
+| `amf` | h264_amf | `-rc cqp -qp_i q -qp_p q` |
+| `vp9` | libvpx-vp9 (WebM) | `-crf q+11 -b:v 0 -row-mt 1 -deadline good -cpu-used 4` |
+| `av1` | libsvtav1 (WebM) | `-crf q+12 -preset 8` |
 
 ## Pipeline A: process topology (Linux/WSL)
 

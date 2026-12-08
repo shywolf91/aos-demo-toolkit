@@ -32,7 +32,8 @@ class RenderOptions:
     fog_end: float = 128.0
     hud: bool = True
     crf: int = 20
-    preset: str = "veryfast"
+    preset: str = "veryfast"         # x264 only
+    codec: str = "auto"              # see ffmpeg_writer.CODECS
     start: float | None = None   # absolute demo seconds; clamps to the session
     end: float | None = None
     drop_floating: bool = True
@@ -115,7 +116,8 @@ def render_pov(demo: Demo, session: Session, out: str | Path, opts: RenderOption
     last_frame = black
     t_wall = time.perf_counter()
     out = Path(out)
-    with FFmpegWriter(out, opts.size, opts.fps, crf=opts.crf, preset=opts.preset) as ff:
+    with FFmpegWriter(out, opts.size, opts.fps, crf=opts.crf, preset=opts.preset,
+                      codec=opts.codec) as ff:
         for k in range(nframes):
             T = t_start + k / opts.fps
             while ci < n and recs[ci].t <= T:

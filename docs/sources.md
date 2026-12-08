@@ -3,8 +3,10 @@
 Status: ✅ read/verified · 📄 cited in the analysis PDF · ❓ not yet read
 
 ## Protocol and formats
+- ✅ https://notaburner.mooo.com/masterlistarchive/clidoc_latest.html: "AoS 0.75.015 Canon Client Doc". **Preferred 0.75 reference**: ENet/aos:// transport, conventions (coordinates, physics, block gravity, raycasting, block action/line batching, quirks), disconnect codes, CP437, VXL format, master serverlist, packets 0–38. Covers 0.75 only; use the piqueserver pages below for 0.76 and extensions
 - ✅ https://www.piqueserver.org/aosprotocol/ (index), `protocol075.html`, `extensions.html`: packet layouts, EP handshake, ExtInfo (60), extensions 192–194
-- 📄 https://www.piqueserver.org/aosprotocol/mapformat.html: VXL spans
+- 📄 https://www.piqueserver.org/aosprotocol/mapformat.html: VXL spans (superseded by the client doc's VXL section)
+- ✅ https://github.com/piqueserver/piqueserver/blob/master/pyspades/world_c.cpp: `cube_line` (BlockLine cells; ported verbatim to `aos_demo.vxl.cube_line`)
 - ✅ https://github.com/BR-/aos_replay: local copy at `Downloads\aos_replay-master` (`record.py`, `playback.py`; Python 2 playback)
 - 📄 https://github.com/siecvi/aos_replay: fork referenced by ZeroSpades
 - ❓ pyspades/piqueserver source: `pyspades/loaders.pyx`, `contained.pyx`, `world.pyx` (movement constants), `vxl` (map generator, crc) at https://github.com/piqueserver/piqueserver

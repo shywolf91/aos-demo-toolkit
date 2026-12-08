@@ -73,5 +73,5 @@ Round-trip test: `encode(decode(raw))` must decode to identical `solid` and iden
 ## Mutation helpers
 
 - `set_block(x,y,z,bgr)`, `remove_block(x,y,z)`: bounds-check, refuse `z >= 62` removals, and update a dirty-column set so re-encoding and GPU texture uploads stay incremental.
-- `cube_line(x1,y1,z1,x2,y2,z2)`: 3D DDA, inclusive endpoints, same ordering as pyspades.
+- `cube_line(x1,y1,z1,x2,y2,z2)`: port of pyspades `world_c.cpp::cube_line` (Voxlap fixed-point walk: ties step z, then y over x; stops at the endpoint, after 64 cells, or when the next step leaves the map). It is **not** a plain DDA: a generic 3D line differs on ties and on long lines.
 - Floating-block removal after destructive edits: 6-connected flood fill from the edited neighbours toward `z = 62`. Unreached solids are dropped.

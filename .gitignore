@@ -12,6 +12,7 @@ dist/
 out/
 *.mp4
 *.mkv
+*.webm
 *.png
 !docs/img/*.png
 
@@ -26,6 +27,8 @@ samples/
 # Local-only notes and Claude Code personal settings
 CLAUDE.local.md
 .claude/settings.local.json
+# Checkbot internals describe a third-party staff bot (and are partly stale): local only
+.claude/skills/piqueserver-checkbot/
 
 # Never commit Checkbot data (tokens, ban DBs, staff lists)
 data/

@@ -192,27 +192,69 @@ class VXLMap:
         return seen
 
 
+CUBE_ARRAY_LENGTH = 64
+_CUBE_NO_STEP = 0x3FFFFFFF // W
+
+
 def cube_line(x1: int, y1: int, z1: int, x2: int, y2: int, z2: int) -> list[tuple[int, int, int]]:
-    """6-connected integer 3D line with inclusive endpoints (BlockLine semantics)."""
-    adx, ady, adz = abs(x2 - x1), abs(y2 - y1), abs(z2 - z1)
-    sx = 1 if x2 >= x1 else -1
-    sy = 1 if y2 >= y1 else -1
-    sz = 1 if z2 >= z1 else -1
-    inf = float("inf")
+    """Cells a BlockLine builds: a port of pyspades ``world_c.cpp::cube_line``.
+
+    That is Voxlap's fixed-point (1024 per cell) 6-connected walk, which the
+    server and the 0.75 client both run. Its quirks are reproduced on purpose:
+    ties step z first, then y over x; the walk stops at the endpoint, after
+    ``CUBE_ARRAY_LENGTH`` (64) cells (a longer line loses its endpoint), or
+    when the next step would leave x/y in [0, 512) or z in [0, 64).
+    """
+    ddx, ddy, ddz = x2 - x1, y2 - y1, z2 - z1
+    sx = -1 if ddx < 0 else 1
+    sy = -1 if ddy < 0 else 1
+    sz = -1 if ddz < 0 else 1
+    ax, ay, az = abs(ddx), abs(ddy), abs(ddz)
+
+    def inc(major: int, minor: int) -> int:
+        # C: abs(major_signed * 1024 / minor_signed), int division truncating to 0
+        return major * 1024 // minor if minor else _CUBE_NO_STEP
+
+    if ax >= ay and ax >= az:
+        dxi, dyi, dzi = 1024, inc(ax, ay), inc(ax, az)
+        dx = 512
+        dy, dz = dyi // 2, dzi // 2
+    elif ay >= az:
+        dxi, dyi, dzi = inc(ay, ax), 1024, inc(ay, az)
+        dy = 512
+        dx, dz = dxi // 2, dzi // 2
+    else:
+        dxi, dyi, dzi = inc(az, ax), inc(az, ay), 1024
+        dz = 512
+        dx, dy = dxi // 2, dyi // 2
+    if sx >= 0:
+        dx = dxi - dx
+    if sy >= 0:
+        dy = dyi - dy
+    if sz >= 0:
+        dz = dzi - dz
+
     x, y, z = x1, y1, z1
-    pts = [(x, y, z)]
-    for _ in range(min(adx + ady + adz, 1024)):
-        tx = (abs(x - x1) + 0.5) / adx if adx else inf
-        ty = (abs(y - y1) + 0.5) / ady if ady else inf
-        tz = (abs(z - z1) + 0.5) / adz if adz else inf
-        if tx <= ty and tx <= tz:
-            x += sx
-        elif ty <= tz:
-            y += sy
-        else:
-            z += sz
+    pts: list[tuple[int, int, int]] = []
+    while True:
         pts.append((x, y, z))
-    return pts
+        if len(pts) >= CUBE_ARRAY_LENGTH or (x, y, z) == (x2, y2, z2):
+            return pts
+        if dz <= dx and dz <= dy:
+            z += sz
+            if not 0 <= z < H:
+                return pts
+            dz += dzi
+        elif dx < dy:
+            x += sx
+            if not 0 <= x < W:
+                return pts
+            dx += dxi
+        else:
+            y += sy
+            if not 0 <= y < W:
+                return pts
+            dy += dyi
 
 
 def line_of_sight(solid: np.ndarray, a, b) -> bool:
