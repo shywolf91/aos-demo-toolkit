@@ -33,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--end", type=float, help="stop at this demo time (s)")
     ap.add_argument("--duration", type=float, help="render at most this many seconds")
     ap.add_argument("--no-hud", action="store_true", help="no crosshair/text overlay")
-    ap.add_argument("--no-debris", action="store_true", help="skip floating-block removal after destruction")
+    ap.add_argument("--no-debris", action="store_true", help="debug/speed only: skip floating-block removal; the map then diverges from the game, which always drops detached blocks")
     ap.add_argument("--models", help="folder with the Ace of Spades .kv6 models (default: auto-detect, e.g. C:/Ace of Spades/kv6)")
     ap.add_argument("--no-models", action="store_true", help="draw players as simple boxes")
     ap.add_argument("--no-viewmodel", action="store_true", help="hide the player's own weapon")

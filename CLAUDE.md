@@ -1,6 +1,6 @@
 # Ace of Spades Demo Toolkit — Claude Code guide
 
-Toolkit for **Ace of Spades Classic 0.75 / 0.76** `.demo` files (the `aos_replay` v1 format). It covers parsing, player-POV video rendering, tactical visualization, trimming and evidence archiving, anti-cheat and lag forensics, and server-side recording on Piqueserver with Discord Checkbot hooks.
+Toolkit for **Ace of Spades Classic 0.75 / 0.76** `.demo` files (the `aos_replay` v1 format). It covers parsing, player-POV video rendering, tactical visualization, trimming and evidence archiving, anti-cheat and lag forensics, and server-side recording on Piqueserver.
 
 > Status (2026-12-08): `aos_demo` (reader/writer, packets, VXL, WorldState, sessions/pose tracks) and `aos_render/headless` (ModernGL POV renderer, `demo2mp4.py` CLI) exist and are tested, as does `aos_forensics/aim.py` (XGuardian-style kill-window aim features + occlusion flags, `python -m aos_forensics aim <demo>`). The rest of `aos_forensics` and the other packages below are still **planned**.
 
@@ -17,7 +17,6 @@ demo-to-mp4/aos_render/      .demo -> .mp4 (CLI: demo-to-mp4/demo2mp4.py)
 aos_viz/                     2D minimap animations, heatmaps, 3D voxel time-lapses
 zhang-research/aos_forensics/  XGuardian (Zhang et al.) aim study; later lag/flood/ESP/noclip/grief signals, ML export
 piqueserver_recorder/scripts/demo_recorder.py   Server-side recorder + .meta.json HitPacket sidecar
-checkbot_integration/scripts/demo_commands.py   Checkbot script: !demos, !audit, !clip
 tests/             pytest; fixtures/ holds small synthetic demos; real captures via $AOS_SAMPLES_DIR
 docs/              sources.md, sample-captures.md (empirical findings)
 ```
@@ -32,14 +31,12 @@ Dependency direction: everything depends on `aos_demo`; nothing depends on `aos_
 | `aos-demo-tooling` | `.demo` framing, keyframe trimming, VXL re-bake, anonymization, compression, evidence repo schema |
 | `aos-forensics-ml` | Δt lag/stall/jitter, packet floods, aimbot/ESP/noclip/grief features, raycasts, ML datasets |
 | `aos-rendering-viz` | Both `.demo -> .mp4` pipelines, minimaps, heatmaps, 3D time-lapses |
-| `piqueserver-checkbot` | *Local only (gitignored), Checkbot notes partly out of date:* Piqueserver script lifecycle, non-blocking recorder, HitPacket sidecar, Checkbot wiring |
 
 | Agent (`.claude/agents/`) | Owns |
 |---|---|
 | `protocol-engineer` | `aos_demo`, `aos_trim`, binary tests |
 | `voxel-viz-engineer` | `aos_render`, `aos_viz` |
 | `forensics-ml-analyst` | `aos_forensics`, datasets, audit reports |
-| `server-bot-integrator` | `piqueserver_recorder`, `checkbot_integration` |
 | `protocol-reviewer` | Read-only check of any binary/byte-level change against the spec and real captures |
 | `aos-researcher` | Web/source research; updates `docs/sources.md` |
 
@@ -48,11 +45,11 @@ Dependency direction: everything depends on `aos_demo`; nothing depends on `aos_
 - Python **3.11+**, full type hints, `from __future__ import annotations`, dataclasses (`slots=True`) for packet records.
 - Binary I/O: always give an explicit `<` endianness in `struct` formats (`'<fH'`, never `'fH'`). Precompile `struct.Struct` objects for hot loops.
 - Bulk data: numpy. The VXL map is `solid: np.ndarray[bool] (512,512,64)` + `color: np.ndarray[uint32] (512,512,64)` indexed `[x, y, z]`. Vectorize per-tick math over players.
-- Strings: decode with `cp437`, `errors="replace"`, and strip at the first `\x00`.
+- Strings: decode with `aos_demo.text.decode` (NUL-terminated; the game's CP-437 glyph variant, or UTF-8 after a `\xff` prefix), encode with `aos_demo.text.encode`. Never use Python's `cp437` codec directly: it turns 0x01–0x1F/0x7F into control characters instead of ☺☻♥…⌂. Decoding can't fail (every byte has a glyph); only encoding can, and it falls back to `\xff` + UTF-8.
 - Parsers must be **total**: unknown packet IDs and short payloads are kept as raw records and counted, never raised. A demo must round-trip byte-for-byte through read → write.
 - Piqueserver code: never block the reactor. Use no sync disk I/O in packet hooks: buffer in memory, then flush from a thread (`reactor.callInThread` / `deferToThread`) or `LoopingCall`.
 - Heavy optional deps (`moderngl`, `numba`, `pyarrow`, `zstandard`, `matplotlib`) are imported lazily inside the module that needs them.
-- Never commit `.demo` captures containing real player names/IPs or anything from Checkbot `data/` (tokens, ban DBs, staff lists).
+- Never commit `.demo` captures containing real player names/IPs or any bot data (tokens, staff lists).
 
 ## Testing
 
@@ -94,12 +91,11 @@ EOF     : no footer; a truncated final record = crash/kill mid-write, tolerate i
 8. **Trimming requires re-baking a keyframe.** Simulate `0 → t_start`, emit fresh MapStart+MapChunk of the *live* map, StateData, ExistingPlayer roster, then rebased records. Never just cut bytes.
 9. **float32 timestamps lose precision:** about 1 ms ULP after ~2.3 h (long-session sample). Do Δt math in float64 after reading, and don't accumulate float32.
 10. **`aos_replay/playback.py` is Python 2** (`ord(data[0])`, str packing). Port it before reusing it.
-11. **The recorder targets Piqueserver (Python 3)**, as decided 2026-12-08. Checkbot's `/home/aloha/PySnip/base/<server>/` path is legacy, so ask for the real Piqueserver install path. `piqueserver_recorder` runs on the server's interpreter, which may predate 3.11. It is the only code exempt from the 3.11+ rule: it avoids 3.10+ syntax and uses only stdlib + pyspades/piqueserver.
+11. **The recorder targets Piqueserver (Python 3)**, as decided 2026-12-08. Ask for the real Piqueserver install path. `piqueserver_recorder` runs on the server's interpreter, which may predate 3.11. It is the only code exempt from the 3.11+ rule: it avoids 3.10+ syntax and uses only stdlib + pyspades/piqueserver.
 12. Extension packets appear in real demos: 31 (EP handshake init, 5 B), 33 (version get), 60 (ExtInfo, e.g. ext 192 + undocumented 0xE8). Pass them through untouched.
 
 ## Reference material
 
 - Primary analysis PDF: `C:\Users\shywolf91\Downloads\Ace of Spades Demo Analysis.pdf`
 - Reference implementation: `C:\Users\shywolf91\Downloads\aos_replay-master\aos_replay-master\` (`record.py`, `playback.py`)
-- Checkbot source (archive): `C:\Users\shywolf91\Downloads\cb3.7z`. See the `piqueserver-checkbot` skill for its architecture. Its `data/` folder contains live secrets: never copy it into this repo.
 - External sources: `docs/sources.md`. Empirical sample stats: `docs/sample-captures.md`.

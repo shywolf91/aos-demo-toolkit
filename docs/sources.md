@@ -12,7 +12,7 @@ Status: ✅ read/verified · 📄 cited in the analysis PDF · ❓ not yet read
 - ❓ pyspades/piqueserver source: `pyspades/loaders.pyx`, `contained.pyx`, `world.pyx` (movement constants), `vxl` (map generator, crc) at https://github.com/piqueserver/piqueserver
 
 ## Server-side recording
-- ✅ https://github.com/VierEck/aos-stuff, `pique/StaffTools/replay.py`: in-server aos_replay recorder (hooks summarised in the `piqueserver-checkbot` skill)
+- ✅ https://github.com/VierEck/aos-stuff, `pique/StaffTools/replay.py`: in-server aos_replay recorder
 - ✅ https://github.com/piqueserver/piqueserver-extras: has `scripts/record.py` and `scripts/playback.py` (contents ❓)
 - ✅ https://docs.piqueserver.org/en/latest/included-scripts.html: aimbot2, analyze, blockinfo, badmin, ratio, memcheck, match
 - 📄 https://aloha.pk/t/script-pique-pubovl-py-limbovl-py-hidden-spectators/23021: hidden spectators
@@ -28,7 +28,6 @@ Status: ✅ read/verified · 📄 cited in the analysis PDF · ❓ not yet read
 - `Downloads\Ace of Spades Demo Analysis.pdf`: the master research report (36 citations)
 - `Downloads\aos_master_technical_guide.md`, `aos_piqueserver_knowledge.md`, `aos_map*.md`, `aos_knowledge_pack.zip`: prior notes (❓ not yet reviewed)
 - `Downloads\aoscam\`: unknown web-based tool (❓)
-- `Downloads\cb3.7z`: Checkbot source (summarised in the skill; contains secrets)
 
 ## Open questions for the `aos-researcher` agent
 1. IV of Spades `.demoz` container: zlib, gzip, or custom header?

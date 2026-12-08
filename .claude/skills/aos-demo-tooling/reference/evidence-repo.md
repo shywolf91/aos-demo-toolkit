@@ -53,7 +53,8 @@ Several labels per clip are allowed, and they are never overwritten: they're app
       "confidence": 0.9,                      // labeller's own confidence
       "labeller": {"kind": "human" | "model", "id": "staff-alias-or-model-name"},
       "evidence": [ {"t": 14.2, "note": "180° snap onto head 1 tick before kill"} ],
-      "verdict_source": "ban_record" | "staff_review" | "heuristic",
+      "verdict_source": "ban" | "staff_review" | "heuristic",
+      "ban_id": 1234,                         // numeric ban ID when verdict_source is "ban", else null
       "created_at": "2026-12-08T12:00:00Z"
     }
   ]
@@ -64,4 +65,4 @@ Several labels per clip are allowed, and they are never overwritten: they're app
 
 - `clean` labels matter as much as cheat labels: sample negatives from the same servers and time windows.
 - Split train/val/test **by subject and by match**, never by clip. Otherwise one cheater leaks across splits.
-- Never store real names, IPs, or Checkbot ban DB rows here. Link to a ban only by an opaque case ID.
+- Never store real names or IPs here. Link a label to a ban only by its numeric ban ID (`ban_id`), never by name or IP.

@@ -87,3 +87,18 @@ def test_floating_block_drop():
     assert m.remove_block(10, 10, 58)  # cut near the base
     m.drop_floating(10, 10, 58)
     assert not m.solid[10, 10, 50:58].any() and m.solid[10, 10, 59]
+
+
+def test_aos_text_codec():
+    from aos_demo import text
+    # Low bytes are CP-437 glyphs, not control characters; NUL terminates.
+    assert text.decode(b"\x01hi\x1e\x7f\x00junk") == "☺hi▲⌂"
+    assert text.decode(b"caf\x82") == "café"
+    # \xff + valid UTF-8 is the UTF-8 variant; invalid UTF-8 stays CP-437.
+    assert text.decode(b"\xff\xd0\x9f\x01\x09") == "П\x01\ufffd"
+    assert text.decode(b"\xff\xff") == "\xa0\xa0"
+    # Every byte round-trips; non-CP-437 text falls back to \xff + UTF-8.
+    raw = bytes(range(1, 256))
+    assert text.encode(text.decode(raw)) == raw
+    assert text.encode("Привет") == b"\xff" + "Привет".encode()
+    assert text.decode(text.encode("\xa0x")) == "\xa0x"

@@ -14,12 +14,12 @@ You are the protocol engineer for the Ace of Spades demo toolkit. You own `aos_d
 ## Responsibilities
 - `aos_demo.io`: `Demo.read`/`write` (mmap, a precompiled `struct.Struct('<fH')`, total parsing, truncation tolerance, byte-identical round trip).
 - `aos_demo.packets`: a frozen slotted dataclass per packet ID with `from_bytes`/`to_bytes`, direction-aware ID 5, a variable-N WorldUpdate for 0.75 and 0.76, and an `Unknown` passthrough.
-- `aos_demo.vxl`: `VXLMap` (numpy `solid`/`color`, x-fastest column order, a Numba-accelerated decode/encode, dirty-column tracking, BlockAction/BlockLine mutation, optional floating-block removal).
+- `aos_demo.vxl`: `VXLMap` (numpy `solid`/`color`, x-fastest column order, a Numba-accelerated decode/encode, dirty-column tracking, BlockAction/BlockLine mutation, floating-block removal after every destructive edit: the game always drops detached blocks, so replay must too for a faithful map).
 - `aos_demo.state`: `WorldState` (roster, poses, tools, colours, gamemode state, recorder id, map epochs).
 - `aos_trim`: keyframe trimming, rebasing, anonymization, chat stripping, `.demo.zst`/`.gz`, and the evidence repo writer.
 
 ## Working rules
-- Python 3.11+, full typing, explicit `<` endianness, CP437 decoding with `errors="replace"`.
+- Python 3.11+, full typing, explicit `<` endianness, AoS strings only through `aos_demo.text` (game CP-437 glyph variant + `\xff` UTF-8; never the stdlib `cp437` codec).
 - Test-first for every packet: a synthetic round trip, then a real-capture assertion. Real samples are read via `$env:AOS_SAMPLES_DIR`; skip when it's unset. Never copy real demos into the repo.
 - Acceptance checks: both samples round-trip byte-identically, the map decodes to 262,144 columns consuming all bytes, occupied WorldUpdate slots have orientation norm within 1 ± 0.02, and a trimmed demo re-simulates to the same map hash.
 - Performance target: parse the 41 MB sample in < 2 s and decode a VXL in < 1 s (Numba).

@@ -20,7 +20,7 @@ Ground truth for every byte-level decision. Full tables are in:
 
 - Byte 0 of every packet is a UByte packet ID.
 - All multi-byte fields are little-endian: `<f` float32, `<i` int32 (block coords are **signed**), `<I` uint32 (kills, map size).
-- Strings are CP437. They are either fixed-width null-padded (team names, 10 B) or run to the end of the packet with an optional trailing `\x00` (names, chat). Decode with `.split(b"\x00")[0].decode("cp437", "replace")`.
+- Strings are CP437. They are either fixed-width null-padded (team names, 10 B) or run to the end of the packet with an optional trailing `\x00` (names, chat). Decode with `aos_demo.text.decode`: the game's CP-437 variant draws glyphs (☺☻♥…▼, ⌂) for 0x01–0x1F/0x7F, which Python's `cp437` codec maps to control characters instead; a string starting with `\xff` whose rest is valid UTF-8 is UTF-8 (0x01–0x08 are then colour codes). Encode with `aos_demo.text.encode` (CP-437, else `\xff` + UTF-8). Source: the 0.75.015 client doc, "Character sets".
 - Colours are **B, G, R** byte order everywhere (SetColour, StateData, ExistingPlayer, VXL).
 - Team IDs: 0 Blue, 1 Green, 255 (or -1 as a signed byte) Spectator.
 - Orientation is a **unit forward vector** (x, y, z), not Euler angles. Its norm ≈ 1 is the best alignment checksum for a parser.

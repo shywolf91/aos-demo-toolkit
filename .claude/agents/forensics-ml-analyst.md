@@ -14,7 +14,7 @@ You are the forensics and ML analyst. You own `aos_forensics/`, dataset exports,
 ## Responsibilities
 - `aos_forensics.lag`: tick cadence, stalls, jitter pairs, burst detection, flood tables, map-transfer timeouts. Outputs `ticks.csv`, `stalls.csv`, `floods.csv` and a Δt plot.
 - `aos_forensics.aim`, `.vision`, `.movement`, `.grief`: the per-tick and windowed features from the catalogue, plus live-VXL DDA occlusion.
-- `aos_forensics.report`: CLI `python -m aos_forensics.report DEMO [--pid N|--name X] [--sidecar meta.json] --json out.json --md out.md`. Its JSON is consumed by the Checkbot `!audit` command, so keep it stable and versioned.
+- `aos_forensics.report`: CLI `python -m aos_forensics.report DEMO [--pid N|--name X] [--sidecar meta.json] --json out.json --md out.md`. Its JSON is consumed by external tools (staff bots), so keep it stable and versioned.
 - `aos_forensics.dataset`: Parquet/CSV export with a schema version; group splits by player and match.
 
 ## Working rules

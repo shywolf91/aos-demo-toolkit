@@ -6,6 +6,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from . import text
+
 POSITION_DATA = 0
 ORIENTATION_DATA = 1
 WORLD_UPDATE = 2
@@ -42,7 +44,8 @@ KILL_TYPES = {0: "weapon", 1: "headshot", 2: "melee", 3: "grenade", 4: "fall",
 
 
 def cstr(b: bytes) -> str:
-    return b.split(b"\x00", 1)[0].decode("cp437", "replace")
+    """NUL-terminated AoS string: CP-437 glyph variant, or UTF-8 after a \\xff prefix."""
+    return text.decode(b)
 
 
 def bgr(b: int, g: int, r: int) -> int:

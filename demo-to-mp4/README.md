@@ -35,7 +35,7 @@ After `pip install -e .` the same command is also available as `demo2mp4`.
 | `--start / --end / --duration` | Demo time in seconds, clamped to the session |
 | `--fps`, `--size WxH`, `--fov` | Default 30, 1280x720, 90° horizontal |
 | `--no-hud` | No crosshair, kill feed or chat overlay |
-| `--no-debris` | Skip the floating-block removal after destruction (faster) |
+| `--no-debris` | Debug/speed only: skip floating-block removal. The game always drops detached blocks, so the rendered map **diverges** from what players saw |
 | `--no-models` / `--models DIR` | Box players / where to find the `.kv6` files |
 | `--no-viewmodel` | Hide the player's own weapon |
 | `--esp` | **Review aid:** box and name on every player, solid when in line of sight, dashed when hidden |

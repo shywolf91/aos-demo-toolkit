@@ -7,6 +7,7 @@ The shared library every other folder builds on. Pure Python + numpy.
 | `reader.py` | `read_demo` / `parse_demo` / `write_demo`: the `aos_replay` v1 container. Byte-identical round trip, tolerates a truncated last record. |
 | `packets.py` | Packet IDs, kill types, weapons, and struct layouts for 0.75/0.76 server→client packets. |
 | `vxl.py` | VXL span decoder, `VXLMap` (`solid` bool + `color` uint32, `[x, y, z]`, 512×512×64), streamed map inflate, block edits, floating-debris removal, `cube_line`, `line_of_sight`. |
+| `text.py` | AoS string codec: the game's CP-437 glyph variant (not Python's `cp437`) and the `\xff`-prefixed UTF-8 variant. |
 | `state.py` | `WorldState`: applies records in order (map, roster, teams, HP, tools, colours, block edits, kills, chat). |
 | `timeline.py` | Player sessions (join → leave) and interpolated pose tracks. |
 

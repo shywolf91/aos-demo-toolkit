@@ -24,10 +24,10 @@ people can actually look at:
 | [`zhang-research/`](zhang-research/) | `aos_forensics`: XGuardian-style kill-window aim analysis with live-map line-of-sight, CSV feature export | ✅ working, research stage |
 | [`docs/`](docs/) | Measurements from real captures and a source list | 📚 |
 | [`tests/`](tests/) | pytest suite built on synthetic demos; integration tests run on real captures if you have them | ✅ |
-| [`.claude/`](.claude/) | Our [Claude Code](https://claude.com/claude-code) agents and skills (protocol, rendering, forensics, server/bot) | 🤖 optional |
+| [`.claude/`](.claude/) | Our [Claude Code](https://claude.com/claude-code) agents and skills (protocol, rendering, forensics) | 🤖 optional |
 
 Planned folders (not built yet): demo **trimming and anonymization** with keyframe re-baking, **2D minimap and heatmap** visualizations,
-a non-blocking **Piqueserver recorder script** with a hit sidecar, and **Checkbot** (`!demos`, `!audit`, `!clip`) integration.
+and a non-blocking **Piqueserver recorder script** with a hit sidecar.
 
 ---
 
@@ -119,7 +119,7 @@ players), the thresholds can be tuned and a classifier trained on the tick seque
 - **Never commit real demos, renders or CSV outputs** to this repo. They contain player names, and client auto-record filenames
   encode the server IP. `.gitignore` blocks `*.demo`, `*.mp4`, `out/` and similar files.
 - Use the tools to **review**, not to accuse. Post findings to staff channels, not public threads.
-- Don't commit bot tokens, webhook URLs, ban databases or staff lists (for example Checkbot `data/`). Use environment variables.
+- Don't commit bot tokens, webhook URLs, or staff lists. Use environment variables.
 
 ## Contributing
 

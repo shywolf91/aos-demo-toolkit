@@ -17,7 +17,7 @@ Feature definitions and thresholds are in [reference/features.md](reference/feat
 | Kills with killer, victim and headshot type (16) | Damage dealt by others (SetHP only reaches the recorder) |
 | Arrival timing at the recorder (Δt) | The server's actual send time |
 
-Every report must say which side of this table its conclusion relies on. Hit-level claims (rapid fire, no-spread, damage) require the **server sidecar** (`*.meta.json`, see `piqueserver-checkbot`).
+Every report must say which side of this table its conclusion relies on. Hit-level claims (rapid fire, no-spread, damage) require the **server sidecar** (`*.meta.json` written by `piqueserver_recorder`).
 
 ## Network and lag diagnostics
 

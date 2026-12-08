@@ -27,10 +27,11 @@ samples/
 # Local-only notes and Claude Code personal settings
 CLAUDE.local.md
 .claude/settings.local.json
-# Checkbot internals describe a third-party staff bot (and are partly stale): local only
+# Staff-bot integration notes describe a third-party bot: local only
 .claude/skills/piqueserver-checkbot/
+.claude/agents/server-bot-integrator.md
 
-# Never commit Checkbot data (tokens, ban DBs, staff lists)
+# Never commit bot data (tokens, staff lists)
 data/
 *.db
 *.dat

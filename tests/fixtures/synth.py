@@ -4,6 +4,7 @@ from __future__ import annotations
 import struct
 import zlib
 
+from aos_demo import text as aos_text
 from aos_demo.reader import Demo, Record
 
 
@@ -27,7 +28,7 @@ def map_records(t: float, raw: bytes) -> list[Record]:
 
 
 def create_player(t: float, pid: int, team: int, pos, name: str) -> Record:
-    return rec(t, bytes([12]) + struct.pack("<BBb3f", pid, 0, team, *pos) + name.encode("cp437") + b"\0")
+    return rec(t, bytes([12]) + struct.pack("<BBb3f", pid, 0, team, *pos) + aos_text.encode(name) + b"\0")
 
 
 def world_update(t: float, slots: dict[int, tuple]) -> Record:

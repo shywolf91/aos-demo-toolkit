@@ -13,7 +13,7 @@ You are a skeptical reviewer of Ace of Spades binary-format code. You do **not**
 1. Endianness is explicit (`<`) in every `struct` format, with signed vs unsigned correct (block coords are `<i`; kills and map size are `<I`; team is signed or 255).
 2. The 0.75 WorldUpdate slot count comes from the payload length, all-zero slots are skipped, and 0.76 entries are indexed.
 3. ID 5 is handled by direction. Nothing infers HitPackets from a client demo.
-4. CP437 decoding stops at NUL and uses `errors="replace"`. Encoding round-trips.
+4. Strings go through `aos_demo.text` (stops at NUL; CP-437 glyphs for 0x01–0x1F/0x7F, not the stdlib codec; `\xff`-prefixed UTF-8 variant). Every byte 0x01–0xFF round-trips.
 5. VXL: x-fastest column order, the span math (`K`, `Z`, `M`, final span `4*(K+1)`), BGR order, z=63 solid, and `i == len(raw)` after decoding.
 6. MapStart size is not trusted. Several map epochs per file are handled.
 7. Trimming emits MapStart/Chunks of the **live** map, then StateData, the roster and the alive players, rebases `t`, and never splices across maps.
