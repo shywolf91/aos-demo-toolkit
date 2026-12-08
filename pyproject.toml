@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aos-demo-toolkit"
+version = "0.1.0"
+description = "Ace of Spades 0.75/0.76 .demo tooling: parsing, POV video rendering and aim forensics"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26"]
+
+[project.optional-dependencies]
+render = ["moderngl>=5.10", "pillow>=10.1"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+demo2mp4 = "aos_render.cli:main"
+aos-forensics = "aos_forensics.__main__:main"
+
+# Each topic folder holds one importable package.
+[tool.setuptools]
+packages = ["aos_demo", "aos_render", "aos_render.headless", "aos_forensics"]
+
+[tool.setuptools.package-dir]
+aos_demo = "core/aos_demo"
+aos_render = "demo-to-mp4/aos_render"
+aos_forensics = "zhang-research/aos_forensics"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

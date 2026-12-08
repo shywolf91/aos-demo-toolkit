@@ -1,0 +1,67 @@
+# demo-to-mp4: render a player's POV from a `.demo`
+
+`aos_render` turns an Ace of Spades 0.75/0.76 `.demo` into a first-person `.mp4` for any player in it. The recorder can be a spectator or another player.
+It doesn't need a game client: it replays the packets into a world model (`../core`), draws each frame with a
+ModernGL voxel renderer, and pipes the frames to FFmpeg.
+
+## Requirements
+
+- Python 3.11+, `pip install -e .[render]` from the repo root (numpy, moderngl, pillow)
+- `ffmpeg` on your `PATH`
+- A GPU or driver with OpenGL 3.3
+- Optional: your own Ace of Spades install, for the `.kv6` player/weapon models. The renderer auto-detects
+  `C:\Ace of Spades\kv6` and the usual Program Files paths, or you can pass `--models DIR`. **No game assets are shipped
+  in this repo.** Without them, players are drawn as boxes.
+
+## Usage
+
+```powershell
+# who is in the demo? (sessions = connect -> disconnect stints)
+python demo-to-mp4/demo2mp4.py match.demo --list
+
+# render a player by name (exact, case-insensitive, or a unique substring) or by id
+python demo-to-mp4/demo2mp4.py match.demo "PlayerName" -o player.mp4
+python demo-to-mp4/demo2mp4.py match.demo 7 --id
+
+# just a clip around a timestamp, at 60 fps / 1080p
+python demo-to-mp4/demo2mp4.py match.demo "PlayerName" --start 1234 --duration 10 --fps 60 --size 1920x1080
+```
+
+After `pip install -e .` the same command is also available as `demo2mp4`.
+
+| Option | Meaning |
+|---|---|
+| `--session N` | Which stint to render if the name reconnects (1-based) |
+| `--start / --end / --duration` | Demo time in seconds, clamped to the session |
+| `--fps`, `--size WxH`, `--fov` | Default 30, 1280x720, 90° horizontal |
+| `--no-hud` | No crosshair, kill feed or chat overlay |
+| `--no-debris` | Skip the floating-block removal after destruction (faster) |
+| `--no-models` / `--models DIR` | Box players / where to find the `.kv6` files |
+| `--no-viewmodel` | Hide the player's own weapon |
+| `--esp` | **Review aid:** box and name on every player, solid when in line of sight, dashed when hidden |
+| `--reveal` | **Review aid:** draw players through walls as ghosts (red enemy, cyan team) |
+| `--crf`, `--preset` | x264 quality and speed (default 20 / veryfast) |
+
+`--esp` and `--reveal` are for staff reviewing a suspected wallhack. They show what an ESP cheat *would* show, so you
+can check whether the player's aim follows hidden targets. Pair them with flags from `../zhang-research`.
+
+## How it works
+
+1. **Parse** (`aos_demo.reader`): `<BB` header, then `<fH` + payload records. The parser is total: unknown packets are kept, and a truncated tail is tolerated.
+2. **Simulate** (`aos_demo.state`): inflate the map stream (ignoring the unreliable MapStart size), apply
+   BlockAction/BlockLine edits, and track the roster, teams, HP, weapons, tools, colours, kills and chat.
+3. **Poses** (`aos_demo.timeline`): split players into sessions and interpolate position and orientation
+   (slerp) between WorldUpdates to the output frame rate. The source rate is measured, never assumed (we've seen 10–34 Hz).
+4. **Render** (`headless/gl_renderer.py`): GPU DDA raymarch through the 512×512×64 voxel grid with fog, plus
+   KV6 player and weapon models (`models.py`, `kv6.py`) and a viewmodel.
+5. **Overlay** (`headless/overlay.py`): HUD, kill feed, chat and the ESP/reveal layers.
+6. **Encode** (`headless/ffmpeg_writer.py`): raw RGB frames piped to `ffmpeg` (libx264).
+
+Remember that Z is inverted in AoS: `z = 0` is the sky and `z = 63` is the water.
+
+## Limitations
+
+- Only what the recorder's client received gets drawn. Players outside the server's update range, and other players' hit markers, aren't in a client demo.
+- Rendering stops when the player disconnects (`stopped: player disconnected`).
+- Pipeline A (replaying through a real client such as ZeroSpades/OpenSpades with `x11grab`) is planned but not built.
+  OpenSpades crashes on chat floods while fast-forwarding, so that pipeline has to drop chat packets while seeking.

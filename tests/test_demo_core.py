@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from aos_demo.reader import parse_demo, serialize_demo
+from aos_demo.state import new_state
+from aos_demo.timeline import build_tracks, find_session, list_sessions, slerp
+from aos_demo.vxl import VXLMap, cube_line, decode_vxl
+from tests.fixtures.synth import flat_vxl, simple_demo
+
+
+def test_roundtrip_bytes():
+    raw = serialize_demo(simple_demo())
+    assert serialize_demo(parse_demo(raw)) == raw
+
+
+def test_truncated_tail_tolerated():
+    raw = serialize_demo(simple_demo())
+    d = parse_demo(raw[:-3])
+    assert d.trailing and serialize_demo(d) == raw[:-3]
+
+
+def test_flat_vxl_decode():
+    solid, color = decode_vxl(flat_vxl(60, 0x123456))
+    assert solid.shape == (512, 512, 64)
+    assert not solid[:, :, :60].any() and solid[:, :, 60:].all()
+    assert (color[:, :, 60] == 0x123456).all()
+
+
+def test_state_builds_map_and_roster():
+    ws = new_state(simple_demo())
+    ws.apply_all(simple_demo().records[:-3])
+    assert ws.map is not None and ws.map.solid[5, 5, 61]
+    assert ws.players[1].name == "Alice" and ws.players[1].alive
+
+
+def test_sessions_and_lookup():
+    d = simple_demo()
+    s = list_sessions(d)
+    alice = [x for x in s if x.name == "Alice"][0]
+    assert alice.pid == 1 and alice.t_left == pytest.approx(3.0)
+    assert find_session(d, "alice").pid == 1
+    assert find_session(d, 2).name == "Bob"
+    assert find_session(d, "Bo").pid == 2
+    with pytest.raises(LookupError):
+        find_session(d, "Carol")
+
+
+def test_pose_interpolation():
+    d = simple_demo()
+    tr = build_tracks(d, 0.0, 3.0)[1]
+    p = tr.sample(0.5 + 1.5 / 30)
+    assert p.pos[0] == pytest.approx(100.65, abs=1e-4)
+    assert tr.sample(0.0) is None
+    assert tr.sample(1.0, not_before=2.0) is None
+
+
+def test_slerp_midpoint():
+    v = slerp(np.array([1.0, 0, 0]), np.array([0, 1.0, 0]), 0.5)
+    assert np.allclose(v, [np.sqrt(0.5), np.sqrt(0.5), 0])
+
+
+def test_cube_line_endpoints():
+    pts = cube_line(0, 0, 0, 3, -2, 1)
+    assert pts[0] == (0, 0, 0) and pts[-1] == (3, -2, 1) and len(pts) == 7
+
+
+def test_floating_block_drop():
+    m = VXLMap(*decode_vxl(flat_vxl(60)))
+    for z in range(50, 60):           # pillar on the ground
+        m.set_block(10, 10, z, 0xFF0000)
+    assert m.remove_block(10, 10, 58)  # cut near the base
+    m.drop_floating(10, 10, 58)
+    assert not m.solid[10, 10, 50:58].any() and m.solid[10, 10, 59]
