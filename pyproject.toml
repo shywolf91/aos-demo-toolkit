@@ -13,20 +13,23 @@ dependencies = ["numpy>=1.26"]
 
 [project.optional-dependencies]
 render = ["moderngl>=5.10", "pillow>=10.1"]
-dev = ["pytest>=8"]
+viz = ["pillow>=10.1"]
+dev = ["pytest>=8", "pillow>=10.1"]
 
 [project.scripts]
 demo2mp4 = "aos_render.cli:main"
 aos-forensics = "aos_forensics.__main__:main"
+aos-viz = "aos_viz.cli:main"
 
 # Each topic folder holds one importable package.
 [tool.setuptools]
-packages = ["aos_demo", "aos_render", "aos_render.headless", "aos_forensics"]
+packages = ["aos_demo", "aos_render", "aos_render.headless", "aos_forensics", "aos_viz"]
 
 [tool.setuptools.package-dir]
 aos_demo = "core/aos_demo"
 aos_render = "demo-to-mp4/aos_render"
 aos_forensics = "zhang-research/aos_forensics"
+aos_viz = "tactical-viz/aos_viz"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
