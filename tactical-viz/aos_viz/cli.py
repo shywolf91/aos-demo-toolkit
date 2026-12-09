@@ -63,6 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     mm.add_argument("--region", type=_region, help="x0,y0,x1,y1 in blocks (default: whole map)")
     mm.add_argument("--trail", type=float, default=20.0, help="trail length in demo seconds")
     mm.add_argument("--no-sightlines", action="store_true")
+    mm.add_argument("--heat", action="store_true", help="accumulate a live movement heatmap under the players")
     mm.add_argument("--names", action="store_true", help="label players")
 
     hm = sub.add_parser("heatmap", help="PNG heatmaps")
@@ -83,8 +84,10 @@ def main(argv: list[str] | None = None) -> int:
     tl.add_argument("-o", "--out", type=Path)
     tl.add_argument("--frames", type=int, default=240)
     tl.add_argument("--fps", type=float, default=24.0)
-    tl.add_argument("--size", default="960x720")
+    tl.add_argument("--size", default=None, help="WxH (default 960x720, or 1280x960 with --full-map)")
     tl.add_argument("--region", type=_region, help="x0,y0,x1,y1 in blocks (default: auto around block activity)")
+    tl.add_argument("--full-map", action="store_true", help="show the whole 512x512 map (slower; default size becomes 1280x960)")
+    tl.add_argument("--no-players", action="store_true", help="terrain only, no player figures")
     tl.add_argument("--yaw", type=float, default=45.0)
     tl.add_argument("--pitch", type=float, default=38.0)
     tl.add_argument("--orbit", type=float, default=0.0, help="extra degrees of camera yaw over the clip")
@@ -124,7 +127,7 @@ def _minimap(a, demo) -> int:
     from .minimap import MinimapOptions, render_minimap
     opts = MinimapOptions(fps=a.fps, speed=a.speed, size=a.size, map_index=a.map_index, start=a.start,
                           end=a.end, region=a.region, trail_secs=a.trail, sightlines=not a.no_sightlines,
-                          names=a.names)
+                          names=a.names, heat=a.heat)
     out = a.out or a.demo.with_name(f"{a.demo.stem}_minimap.mp4")
     r = render_minimap(demo, out, opts, _progress("minimap"))
     print(f"\nwrote {r.out}  map {r.map_index}  {_fmt_t(r.t_start)}-{_fmt_t(r.t_end)}  {r.frames} frames  {r.seconds:.0f}s",
@@ -173,11 +176,11 @@ def _heatmap(a, demo) -> int:
 def _timelapse(a, demo) -> int:
     from .events import collect
     from .timelapse import TimelapseOptions, render_timelapse
-    w, _, h = a.size.lower().partition("x")
+    w, _, h = (a.size or ("1280x960" if a.full_map else "960x720")).lower().partition("x")
     opts = TimelapseOptions(fps=a.fps, frames=a.frames, size=(int(w), int(h)), map_index=a.map_index,
-                            start=a.start, end=a.end, region=a.region, yaw=a.yaw, pitch=a.pitch,
-                            orbit=a.orbit, highlight=not a.no_highlight)
-    ev = None if a.region else collect(demo, a.start, a.end, pose_hz=1.0)
+                            start=a.start, end=a.end, region=(0, 0, 512, 512) if a.full_map else a.region, yaw=a.yaw, pitch=a.pitch,
+                            orbit=a.orbit, highlight=not a.no_highlight, players=not a.no_players)
+    ev = None if (a.region or a.full_map) else collect(demo, a.start, a.end, pose_hz=1.0)
     out = a.out or a.demo.with_name(f"{a.demo.stem}_timelapse.mp4")
     r = render_timelapse(demo, out, opts, ev, _progress("timelapse"))
     print(f"\nwrote {r.out}  map {r.map_index}  region {r.region}  {_fmt_t(r.t_start)}-{_fmt_t(r.t_end)}  "

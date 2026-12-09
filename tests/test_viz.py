@@ -130,7 +130,7 @@ def test_render_iso_sky_and_voxel():
     color[10:30, 10:30, 50:] = 0x00FF00
     img = render_iso(solid, color, None, (120, 90), 45, 38)
     green = (img[..., 1] > 200) & (img[..., 0] < 60)
-    assert green.sum() > 500
+    assert green.sum() > 200
 
 
 def test_resolve_span_rejects_bad_map():

@@ -40,6 +40,7 @@ class TimelapseOptions:
     pitch: float = 38.0               # degrees above the horizon
     orbit: float = 0.0                # extra degrees of yaw over the whole clip
     highlight: bool = True
+    players: bool = True              # draw live players as team-coloured figures
     crf: int = 20
 
 
@@ -87,8 +88,12 @@ def _exposed(solid: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 def render_iso(solid: np.ndarray, color: np.ndarray, prev_solid: np.ndarray | None,
                size: tuple[int, int], yaw: float, pitch: float, highlight: bool = True,
-               max_ghosts: int = 40000) -> np.ndarray:
-    """Render a crop (``solid``/``color`` shaped (w, h, 64)) to an RGB image."""
+               max_ghosts: int = 40000, markers: tuple[np.ndarray, np.ndarray] | None = None) -> np.ndarray:
+    """Render a crop (``solid``/``color`` shaped (w, h, 64)) to an RGB image.
+
+    ``markers`` = (eye positions (n, 3) in crop coordinates, rgb (n, 3)) draws players on top.
+    The camera framing depends only on the crop box, so it is identical in every frame."""
+    from PIL import Image, ImageDraw
     w_img, h_img = size
     gy = np.linspace(0, 1, h_img)[:, None, None]
     img = (SKY_TOP * (1 - gy) + SKY_BOT * gy) * np.ones((1, w_img, 1))
@@ -112,7 +117,7 @@ def render_iso(solid: np.ndarray, color: np.ndarray, prev_solid: np.ndarray | No
     pts_y = np.concatenate([ys, ry]).astype(np.float64)
     pts_z = np.concatenate([zs, rz]).astype(np.float64)
     if len(pts_x) == 0:
-        return np.clip(img, 0, 255).astype(np.uint8)
+        pts_x = pts_y = pts_z = np.zeros(0)
 
     top = np.concatenate([~above_solid[xs, ys, zs], np.ones(len(rx), bool)])
     c = color[xs, ys, zs].astype(np.uint32)
@@ -126,18 +131,26 @@ def render_iso(solid: np.ndarray, color: np.ndarray, prev_solid: np.ndarray | No
     # orthographic projection; height h = 63 - z
     cw, ch = solid.shape[0] / 2, solid.shape[1] / 2
     ya, pa = np.radians(yaw), np.radians(pitch)
-    a = (pts_x - cw) * np.cos(ya) - (pts_y - ch) * np.sin(ya)          # screen right
-    b = (pts_x - cw) * np.sin(ya) + (pts_y - ch) * np.cos(ya)          # away from camera
-    hgt = (H - 1) - pts_z
-    up = hgt * np.cos(pa) + b * np.sin(pa)
-    depth = b * np.cos(pa) - hgt * np.sin(pa)                           # larger = farther
 
-    # fit the crop into the frame
-    ext_a = (a.max() - a.min()) + 2
-    ext_u = (up.max() - up.min()) + 2
-    scale = min(w_img * 0.96 / ext_a, h_img * 0.96 / ext_u)
-    sx = (a - (a.max() + a.min()) / 2) * scale + w_img / 2
-    sy = h_img / 2 - (up - (up.max() + up.min()) / 2) * scale
+    def project(px_, py_, pz_):
+        a = (px_ - cw) * np.cos(ya) - (py_ - ch) * np.sin(ya)          # screen right
+        b = (px_ - cw) * np.sin(ya) + (py_ - ch) * np.cos(ya)          # away from camera
+        hgt = (H - 1) - pz_
+        return a, hgt * np.cos(pa) + b * np.sin(pa), b * np.cos(pa) - hgt * np.sin(pa)   # right, up, depth(far=+)
+
+    # fit the whole crop box (not the data) into the frame so the camera never jitters
+    bx = np.array([0, solid.shape[0]] * 4, float)
+    by = np.array([0, 0, solid.shape[1], solid.shape[1]] * 2, float)
+    bz = np.array([0] * 4 + [H - 1] * 4, float)
+    ca, cu, _ = project(bx, by, bz)
+    scale = min(w_img * 0.96 / (ca.max() - ca.min() + 2), h_img * 0.96 / (cu.max() - cu.min() + 2))
+    mid_a, mid_u = (ca.max() + ca.min()) / 2, (cu.max() + cu.min()) / 2
+
+    def to_screen(a, u):
+        return (a - mid_a) * scale + w_img / 2, h_img / 2 - (u - mid_u) * scale
+
+    a, up, depth = project(pts_x, pts_y, pts_z)
+    sx, sy = to_screen(a, up)
 
     sw = max(1, int(np.ceil(scale * 1.45)))
     sh = max(1, int(np.ceil(scale * 1.05)) + 1)
@@ -146,6 +159,8 @@ def render_iso(solid: np.ndarray, color: np.ndarray, prev_solid: np.ndarray | No
     ix = np.floor(sx - sw / 2).astype(np.int64)
     iy = np.floor(sy - sh / 2).astype(np.int64)
     out = img.astype(np.uint8)
+    if len(sx) == 0:
+        return _draw_markers(out, markers, project, to_screen, scale)
     col8 = np.clip(rgb, 0, 255).astype(np.uint8)
     for dy in range(sh):
         yy = iy + dy
@@ -154,7 +169,24 @@ def render_iso(solid: np.ndarray, color: np.ndarray, prev_solid: np.ndarray | No
             xx = ix + dx
             ok = oky & (xx >= 0) & (xx < w_img)
             out[yy[ok], xx[ok]] = col8[ok]
-    return out
+    return _draw_markers(out, markers, project, to_screen, scale)
+
+
+def _draw_markers(out: np.ndarray, markers, project, to_screen, scale: float) -> np.ndarray:
+    if markers is None or len(markers[0]) == 0:
+        return out
+    from PIL import Image, ImageDraw
+    pos, rgb = markers
+    im = Image.fromarray(out)
+    d = ImageDraw.Draw(im)
+    r = max(5.0, scale * 2.6)
+    for (x, y, z), c in zip(pos, rgb):
+        fx, fy = to_screen(*project(np.array([x]), np.array([y]), np.array([z + 2.25]))[:2])
+        hx, hy = to_screen(*project(np.array([x]), np.array([y]), np.array([z - 0.3]))[:2])
+        col = tuple(int(v) for v in c)
+        d.line([(fx[0], fy[0]), (hx[0], hy[0])], fill=col, width=max(3, int(r * 0.7)))
+        d.ellipse((hx[0] - r, hy[0] - r, hx[0] + r, hy[0] + r), fill=col, outline=(255, 255, 255), width=1)
+    return np.asarray(im)
 
 
 def iter_frames(demo: Demo, opts: TimelapseOptions | None = None, ev: Events | None = None,
@@ -183,7 +215,11 @@ def iter_frames(demo: Demo, opts: TimelapseOptions | None = None, ev: Events | N
         ws.apply(recs[ci])
         ci += 1
 
+    from aos_demo.timeline import build_tracks
+
+    from .colors import bright
     from .minimap import _font
+    tracks = build_tracks(demo, t0, t1) if opts.players else {}
     font = _font(max(12, size[1] // 32))
     prev = None
     for k in range(opts.frames):
@@ -197,7 +233,20 @@ def iter_frames(demo: Demo, opts: TimelapseOptions | None = None, ev: Events | N
         solid = ws.map.solid[x0:x1, y0:y1, :]
         color = ws.map.color[x0:x1, y0:y1, :]
         yaw = opts.yaw + opts.orbit * k / max(1, opts.frames - 1)
-        frame = render_iso(solid, color, prev, size, yaw, opts.pitch, opts.highlight)
+        markers = None
+        if tracks:
+            pos, cols = [], []
+            for pid, p in ws.players.items():
+                tr = tracks.get(pid)
+                if tr is None or not p.alive or p.team not in (0, 1):
+                    continue
+                ps = tr.sample(T, not_before=ws.map_start_t)
+                if ps is None or not (x0 <= ps.pos[0] < x1 and y0 <= ps.pos[1] < y1):
+                    continue
+                pos.append((ps.pos[0] - x0, ps.pos[1] - y0, ps.pos[2]))
+                cols.append(bright(ws.team_color(p.team)))
+            markers = (np.array(pos).reshape(-1, 3), np.array(cols).reshape(-1, 3))
+        frame = render_iso(solid, color, prev, size, yaw, opts.pitch, opts.highlight, markers=markers)
         prev = solid.copy()
         img = Image.fromarray(frame)
         d = ImageDraw.Draw(img)

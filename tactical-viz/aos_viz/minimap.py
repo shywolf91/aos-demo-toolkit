@@ -15,7 +15,7 @@ from aos_demo.state import new_state
 from aos_demo.timeline import build_tracks
 from aos_demo.vxl import W
 
-from .colors import bright
+from .colors import bright, gaussian_blur, heat_lut
 from .events import resolve_span
 from .topdown import cast_rays, render_topdown
 from .video import FrameSink, even
@@ -37,6 +37,8 @@ class MinimapOptions:
     sightlines: bool = True
     sight_range: float = 80.0
     names: bool = False
+    heat: bool = False             # accumulate a live movement heatmap under the players
+    heat_sigma: float = 3.0
     crf: int = 20
 
 
@@ -98,7 +100,10 @@ def iter_frames(demo: Demo, opts: MinimapOptions | None = None,
     marks: list[tuple[float, str, tuple]] = []        # (t, kind, data)
     kills = [0, 0]
     base_img = None
+    base_np = None
     base_stamp = None
+    heat = np.zeros((W, W))
+    heat_scale = 1e-9
     prev_T = None
 
     for k in range(nframes):
@@ -124,6 +129,7 @@ def iter_frames(demo: Demo, opts: MinimapOptions | None = None,
         if base_img is None or ws.map.dirty or stamp != base_stamp:
             ws.map.pop_dirty()
             td = render_topdown(ws.map.solid, ws.map.color)[y0:y1, x0:x1]
+            base_np = td
             base_img = Image.fromarray(td).resize((out_w, out_h), Image.BILINEAR if sc < 1 else Image.NEAREST)
             base_stamp = stamp
 
@@ -147,10 +153,26 @@ def iter_frames(demo: Demo, opts: MinimapOptions | None = None,
                 if dq and (ps.pos[0] - dq[-1][0]) ** 2 + (ps.pos[1] - dq[-1][1]) ** 2 > 36.0:
                     dq.clear()        # respawn / teleport: do not draw a line across the map
                 dq.append((float(ps.pos[0]), float(ps.pos[1]), carry))
+                if opts.heat:
+                    hx, hy = int(ps.pos[0]), int(ps.pos[1])
+                    if 0 <= hx < W and 0 <= hy < W:
+                        heat[hx, hy] += 1.0
             ps = tr.sample(T, not_before=ws.map_start_t)
             if ps is not None:
                 live[pid] = (p, ps)
 
+        if opts.heat and base_np is not None:
+            hm = gaussian_blur(heat, opts.heat_sigma).T[y0:y1, x0:x1]
+            nz = hm[hm > 1e-9]
+            if nz.size:
+                heat_scale = max(heat_scale * 0.98, float(np.percentile(nz, 99.5)))   # slow-decay max: no flicker
+            v = np.clip(hm / heat_scale, 0, 1) ** 0.7
+            col = heat_lut()[(v * 255).astype(np.uint8)].astype(np.float64)
+            al = (np.clip(v * 1.6, 0, 1) * 0.85)[..., None]
+            comp = np.clip(base_np.astype(np.float64) * 0.55 * (1 - al) + col * al, 0, 255).astype(np.uint8)
+            frame_base = Image.fromarray(comp).resize((out_w, out_h), Image.BILINEAR if sc < 1 else Image.NEAREST)
+        else:
+            frame_base = base_img
         ov = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
         od = ImageDraw.Draw(ov)
         # trails
@@ -197,7 +219,7 @@ def iter_frames(demo: Demo, opts: MinimapOptions | None = None,
                 cx, cy = px(*data)
                 rr = r_dot * (1.5 + 3 * (1 - a))
                 od.ellipse((cx - rr, cy - rr, cx + rr, cy + rr), outline=(*GOLD, int(255 * a)), width=max(2, int(sc)))
-        img = Image.alpha_composite(base_img.convert("RGBA"), ov).convert("RGB")
+        img = Image.alpha_composite(frame_base.convert("RGBA"), ov).convert("RGB")
         d = ImageDraw.Draw(img)
 
         # bases and intel
