@@ -47,7 +47,11 @@ class Demo:
 
 
 def read_demo(path: str | Path) -> Demo:
+    """Read a .demo, or a gzip-compressed one (.demo.gz, detected by content)."""
     raw = Path(path).read_bytes()
+    if raw[:2] == b"\x1f\x8b":
+        import gzip
+        raw = gzip.decompress(raw)
     return parse_demo(raw)
 
 

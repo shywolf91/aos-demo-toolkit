@@ -119,7 +119,8 @@ def load_meta(path: str | Path) -> Meta:
 
 
 def find_meta(demo_path: str | Path) -> Path | None:
-    """The sidecar next to a demo (``x.demo`` -> ``x.meta.json``), if present."""
+    """The sidecar next to a demo (``x.demo`` or ``x.demo.gz`` -> ``x.meta.json``)."""
     demo_path = Path(demo_path)
-    cand = demo_path.with_name(demo_path.name.removesuffix(".demo") + ".meta.json")
+    stem = demo_path.name.removesuffix(".gz").removesuffix(".demo")
+    cand = demo_path.with_name(stem + ".meta.json")
     return cand if cand.exists() else None

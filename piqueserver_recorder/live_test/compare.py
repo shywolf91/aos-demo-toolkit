@@ -55,7 +55,8 @@ def main(server_dir: str, client_path: str) -> int:
     print("client %s: %d map download(s)" % (Path(client_path).name, len(segments)))
     by_segment: dict[int, list] = collections.defaultdict(list)
     ok = True
-    for path in sorted(Path(server_dir).glob("*.demo")):
+    paths = list(Path(server_dir).glob("*.demo")) + list(Path(server_dir).glob("*.demo.gz"))
+    for path in sorted(paths):
         demo = read_demo(path)
         ws = load(demo.records, demo.aos_version)
         match = next((i for i, m in enumerate(seg_maps)

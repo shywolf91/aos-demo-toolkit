@@ -3,7 +3,9 @@
 # lines into the server's config.toml. Every option is optional; the values
 # below are the defaults.
 
-# Add the script to the existing list (order does not matter for the recorder):
+# Add the script to the existing list (order does not matter for the recorder).
+# Don't load another demo recorder (such as demorec.py) alongside it: both
+# register the /demo command.
 scripts = [
   # ... the server's other scripts ...
   "demo_recorder",
@@ -28,7 +30,19 @@ flush_interval = 2.0
 max_buffer_mb = 64
 # Player id of the demo viewer in StateData. Real players get 0-31 on vanilla
 # Piqueserver. Allowed: 32-127 except 34 and 35 (pyspades uses 35 for server chat).
+# Or "pool": reserve a real id from the server's pool at startup. Every client
+# accepts that, but it costs one player slot (max_players is lowered to 31).
 viewer_id = 33
+# Where player positions and aim (WorldUpdate) come from:
+#   "auto"   the server's broadcasts while they arrive; the recorder builds its
+#            own when none has arrived for a second (servers that send them to
+#            each player directly, like aloha.pk's customups)
+#   "server" only the server's broadcasts
+#   "own"    always the recorder's own (and drop the server's)
+world_updates = "auto"
+# WorldUpdates per second when the recorder builds its own (1-60). This is also
+# the rate of the recorder's own loop. ~30 matches what clients get on aloha.
+ups = 30
 # Record team chat of both teams (a client demo only has its own team's).
 team_chat = true
 # Write <demo>.meta.json with hits, joins and leaves.
@@ -36,12 +50,23 @@ sidecar = true
 # Put player IPs in the sidecar. Off by default; demos and sidecars already
 # hold player names, so keep them on the server.
 sidecar_ips = false
-# Map chunks (8 KB each) sent into a new recording per network tick: the same
-# pace and cost as one joining player.
-map_chunks_per_tick = 10
+# Map chunks (8 KB each) per second sent into a new recording: the same pace
+# and cost as one joining player.
+map_chunks_per_second = 100
 # Log every player's HP, ammo (clip/reserve), blocks and grenades in the
 # sidecar, plus exact damage (with its source position), reloads and restocks.
 # demo2mp4 uses this to draw the player's real HP/ammo and damage markers.
 player_state = true
 # Seconds between player-state samples (only changed values are written).
 state_interval = 0.5
+# gzip finished demos to .demo.gz (on the writer thread, never the game's).
+# This toolkit reads .demo.gz directly; aos_replay's playback.py needs the
+# plain .demo, so decompress first (gzip -dk file.demo.gz).
+compress = false
+# Delete finished demos and sidecars older than this many days, after each
+# recording and at startup. 0 = never (use your own cleanup job).
+keep_days = 0
+# File name, without extension. Fields: {date} {time} (UTC) {server} {map}
+# {port} {ip} {ip_num}. aloha's old demo names: "{date}_{time}_{ip_num}_{port}"
+# ({ip}/{ip_num} come from ip_getter and are 0 until the server knows its IP).
+file_name = "{date}_{time}Z_{server}_{map}"

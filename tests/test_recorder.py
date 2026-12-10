@@ -35,6 +35,7 @@ class _Pkt:
 class Raw(_Pkt):
     def __init__(self, data: bytes):
         self.data = data
+        self.id = data[0] if data else None
 
     def raw(self):
         return self.data
@@ -63,6 +64,13 @@ class MapChunk(_Pkt):
         return bytes([19]) + self.data
 
 
+class WorldUpdate(_Pkt):
+    id = 2
+
+    def raw(self):
+        return bytes([2]) + b"".join(struct.pack("<3f3f", *p, *o) for p, o in self.items)
+
+
 class ChatMessage(_Pkt):
     player_id = 0
 
@@ -71,7 +79,17 @@ class ChatMessage(_Pkt):
 
 
 LOADERS = types.SimpleNamespace(ExistingPlayer=ExistingPlayer, MapStart=MapStart,
-                                MapChunk=MapChunk, ChatMessage=ChatMessage)
+                                MapChunk=MapChunk, ChatMessage=ChatMessage,
+                                WorldUpdate=WorldUpdate)
+
+
+class IDPool:
+    def __init__(self):
+        self.next = 0
+
+    def pop(self):
+        self.next += 1
+        return self.next - 1
 
 
 class FakeServerConnection:
@@ -115,8 +133,11 @@ class BaseProtocol:
     name = "Test Server #1"
     version = 3
 
+    max_players = 32
+
     def __init__(self, *args, **kwargs):
         self.connections, self.players, self.map = {}, {}, None
+        self.player_ids = IDPool()
         self.map_info = types.SimpleNamespace(rot_info=types.SimpleNamespace(name="hallway"))
         self.sent = []
 
@@ -227,6 +248,7 @@ def env(tmp_path):
     def build(**opts):
         opts.setdefault("directory", str(tmp_path))
         opts.setdefault("min_players", 1)
+        opts.setdefault("ups", 10)
         P, C = dr.make_classes(BaseProtocol, BaseConnection, dr.Settings(**opts), deps)
         return P(), C
 
@@ -243,10 +265,11 @@ def join(proto, C, pid, name, team=0, pos=(100.0, 100.0, 50.0)):
     return conn
 
 
-def ticks(proto, clock, n):
+def ticks(proto, clock, n, ups=10):
+    """n beats of the recorder's own loop (Settings ups, default 10 in these tests)."""
     for _ in range(n):
-        clock.t += 0.1
-        proto.update_network()
+        clock.t += 1.0 / ups
+        proto.demo_recorder.beat()
 
 
 def finish(env):
@@ -493,3 +516,137 @@ def test_demo_folder_deleted_while_running(env):
     ticks(proto, env.clock, 30)
     finish(env)
     assert len(list(env.dir.glob("*.demo"))) == 1 and (env.dir / "index.jsonl").exists()
+
+
+# ------------------------------------------------- merged from demorec.py ideas
+def _wu_positions(demo):
+    """[(t, {pid: (x, y, z)})] for every WorldUpdate in a demo (0.75 layout)."""
+    out = []
+    for r in demo.records:
+        if r.pid == 2:
+            n = (len(r.data) - 1) // 24
+            rows = {i: struct.unpack_from("<3f", r.data, 1 + 24 * i) for i in range(n)}
+            out.append((r.t, {i: p for i, p in rows.items() if any(p)}))
+    return out
+
+
+def test_own_world_updates_when_server_sends_none(env):
+    """aloha's customups sends WorldUpdates per player, never as a broadcast."""
+    proto, C = env.build(ups=20)
+    proto.set_map(flat_vxl())
+    alice = join(proto, C, 1, "Alice", pos=(100.0, 101.0, 50.0))
+    join(proto, C, 3, "Spec", team=-1)
+    proto.players[3].team.spectator = True
+    env.loops[0]()
+    ticks(proto, env.clock, 40, ups=20)                # map sent, then 20 own updates/s
+    alice.world_object.position = Vec(120.0, 101.0, 50.0)
+    ticks(proto, env.clock, 20, ups=20)
+    finish(env)
+    demo = read_demo(next(env.dir.glob("*.demo")))
+    wus = _wu_positions(demo)
+    assert len(wus) >= 30
+    assert all(len(r.data) == 1 + 24 * 4 for r in demo.records if r.pid == 2)   # ids 0..3
+    assert wus[0][1] == {1: (100.0, 101.0, 50.0)}      # spectator and empty slots are zero
+    assert wus[-1][1] == {1: (120.0, 101.0, 50.0)}
+    meta = load_meta(find_meta(next(env.dir.glob("*.demo"))))
+    assert meta.summary["own_world_updates"] == len(wus) and meta.summary["server_world_updates"] == 0
+
+
+def test_auto_prefers_server_world_updates(env):
+    proto, C = env.build(ups=20)
+    proto.set_map(flat_vxl())
+    join(proto, C, 1, "Alice")
+    env.loops[0]()
+    wu = Raw(world_update(0, {1: (5, 6, 7, 1, 0, 0)}).data)
+    for i in range(60):                                # server broadcasts at 10 Hz
+        if i % 2 == 0:
+            proto.broadcast_contained(wu, unsequenced=True)
+        ticks(proto, env.clock, 1, ups=20)
+    s = proto.demo_recorder.rec.stats
+    assert s["own_world_updates"] == 0 and s["server_world_updates"] > 0
+    ticks(proto, env.clock, 40, ups=20)                # server stops sending: fall back
+    assert s["own_world_updates"] > 0
+
+
+def test_world_updates_server_and_own_modes(env):
+    proto, C = env.build(world_updates="server")
+    proto.set_map(flat_vxl())
+    join(proto, C, 1, "Alice")
+    env.loops[0]()
+    ticks(proto, env.clock, 60)
+    assert proto.demo_recorder.rec.stats["own_world_updates"] == 0
+    finish(env)
+
+    proto, C = env.build(world_updates="own")
+    proto.set_map(flat_vxl())
+    join(proto, C, 1, "Alice")
+    proto.demo_recorder.periodic()
+    ticks(proto, env.clock, 30)
+    proto.broadcast_contained(Raw(world_update(0, {1: (5, 6, 7, 1, 0, 0)}).data))
+    s = proto.demo_recorder.rec.stats
+    assert s["skipped_server_world_updates"] == 1 and s["own_world_updates"] > 0
+
+
+def test_pool_viewer_id(env):
+    proto, C = env.build(viewer_id="pool")
+    assert proto.demo_recorder.viewer_id == 0 and proto.max_players == 31
+    assert proto.player_ids.pop() == 1                 # players never get the viewer's id
+    proto.set_map(flat_vxl())
+    join(proto, C, 1, "Alice")
+    env.loops[0]()
+    ticks(proto, env.clock, 30)
+    finish(env)
+    demo = read_demo(next(env.dir.glob("*.demo")))
+    ws = new_state(demo)
+    ws.apply_all(demo.records)
+    assert ws.own_pid == 0
+
+
+def test_compress_and_aloha_file_names(env):
+    proto, C = env.build(compress=True, file_name="{date}_{time}_{ip_num}_{port}")
+    proto.ip, proto.port = "1.2.3.4", 32887
+    proto.set_map(flat_vxl())
+    join(proto, C, 1, "Alice")
+    env.loops[0]()
+    ticks(proto, env.clock, 30)
+    finish(env)
+    gz = env.dir / "2026-12-10_14-03-22_67305985_32887.demo.gz"
+    assert gz.exists() and not list(env.dir.glob("*.part")) and not list(env.dir.glob("*.demo"))
+    demo = read_demo(gz)
+    assert demo.aos_version == 3 and not demo.trailing and demo.records[0].pid == 18
+    meta = load_meta(find_meta(gz))
+    s = meta.summary
+    assert s["file"] == gz.name and s["bytes"] == gz.stat().st_size and s["raw_bytes"] > s["bytes"]
+    import hashlib
+    assert s["sha256"] == hashlib.sha256(gz.read_bytes()).hexdigest()
+
+
+def test_recover_crashed_part_with_compress(env, tmp_path):
+    (tmp_path / "old.demo.part").write_bytes(struct.pack("<BB", 1, 3) + struct.pack("<fH", 0.5, 2) + b"\x14\x01")
+    proto, _ = env.build(compress=True)
+    proto.demo_recorder.writer.drain()
+    assert read_demo(tmp_path / "old.demo.gz").records[0].pid == 20
+
+
+def test_keep_days_prunes_old_files(env, tmp_path):
+    import os
+    import time as _time
+    old = _time.time() - 10 * 86400
+    for name in ("a.demo", "a.meta.json", "b.demo.gz", "index.jsonl"):
+        (tmp_path / name).write_bytes(b"x")
+        os.utime(tmp_path / name, (old, old))
+    (tmp_path / "new.demo").write_bytes(b"x")
+    proto, _ = env.build(keep_days=7)
+    proto.demo_recorder.writer.drain()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["index.jsonl", "new.demo"]
+    (tmp_path / "live.demo.part").write_bytes(b"x")    # a recording in progress
+    os.utime(tmp_path / "live.demo.part", (old, old))
+    dr.prune_old(str(tmp_path), 7, lambda m: None)
+    assert (tmp_path / "live.demo.part").exists()
+
+
+@pytest.mark.parametrize("bad", [{"world_updates": "both"}, {"file_name": "{nope}"},
+                                 {"viewer_id": "pools"}])
+def test_bad_new_options_rejected(bad):
+    with pytest.raises(ValueError):
+        dr.Settings(**bad)

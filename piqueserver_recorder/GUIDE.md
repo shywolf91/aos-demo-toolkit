@@ -22,9 +22,15 @@ the match to a `.demo` file, the same replay format a client recording
   - every player's HP, ammo, blocks and grenades over time;
   - each time someone took damage, and where it came from;
   - joins and leaves.
-- **Cost:** it takes **no player slot**, sends nothing to players, and never
-  writes to disk from the game loop. The load is about the same as one extra
-  player joining once per map.
+- **Cost:** it takes **no player slot** (unless you choose `viewer_id =
+  "pool"`, section 6), sends nothing to players, and never writes to disk
+  from the game loop. The load is about the same as one extra player
+  joining once per map.
+- **Servers with custom update scripts:** on vanilla Piqueserver the server
+  broadcasts everyone's position. aloha.pk's servers send positions to each
+  player separately instead. The recorder notices when no broadcast
+  positions arrive and builds them itself, 30 times a second by default
+  (`ups`), so movement is recorded either way.
 
 What you can do with a recording:
 
@@ -78,6 +84,18 @@ What you can do with a recording:
    ```
 
    Every option is listed in [config.example.toml](config.example.toml).
+   Useful ones beyond the defaults:
+
+   | Option | Use |
+   |---|---|
+   | `keep_days = 30` | Delete demos older than 30 days automatically |
+   | `compress = true` | Store `.demo.gz`: 2.5x smaller on a 4.5-minute sample, 3.5x on a 2.75-hour one |
+   | `file_name = "{date}_{time}_{ip_num}_{port}"` | aloha's old demo naming, for tools that expect it |
+   | `viewer_id = "pool"` | Only if a client refuses to play the demos (section 6) |
+   | `ups = 40` | More position updates per second, if no server broadcasts them |
+
+   **Don't load another demo recorder** (for example `demorec.py`) at the
+   same time: both register `/demo`.
 
 5. **Restart the server.** Piqueserver loads scripts only at startup.
 
@@ -117,7 +135,8 @@ Admin login is required.
 - A new file starts on every map change, after `max_length` minutes, and on
   `/demo split`.
 
-**File names** use UTC time: `2026-12-10_19-04-43Z_<server>_<map>.demo`.
+**File names** use UTC time: `2026-12-10_19-04-43Z_<server>_<map>.demo`
+by default (`file_name` changes it; `.demo.gz` with `compress = true`).
 Each has a matching `.meta.json`. Every finished file adds a line to
 `index.jsonl` with its duration, size, SHA-256 hash, map, hit count and why
 it ended. Use the hash to show a file hasn't been changed since it was
@@ -127,8 +146,9 @@ recorded.
 those. If the server crashes, the next start finishes the `.part` file and
 indexes it with `"end_reason": "recovered"`.
 
-**Cleanup:** the recorder never deletes anything. Run a daily job. On Linux,
-with cron:
+**Cleanup:** set `keep_days` and the recorder deletes finished demos and
+sidecars older than that (never `.part` files or `index.jsonl`). Or leave it
+at 0 and run your own job. On Linux, with cron:
 
 ```bash
 # delete demos and sidecars older than 14 days (adjust to your evidence policy)
@@ -136,8 +156,9 @@ find /path/to/config/demos -name '*.demo' -mtime +14 -delete
 find /path/to/config/demos -name '*.meta.json' -mtime +14 -delete
 ```
 
-You can compress older files with `nice zstd --rm file.demo`. Decompress
-them before playback or rendering. Delete finished files only, never the
+Set `compress = true` to store `.demo.gz`: the toolkit (`demo2mp4`,
+`aos_viz`, `aos_forensics`) reads those directly; decompress with
+`gzip -dk file.demo.gz` before using `playback.py`. Delete finished files only, never the
 current `.part` file or the whole folder during a recording; on Linux that
 silently loses the file being written. If the folder goes missing, the
 recorder recreates it for the next file.
@@ -163,7 +184,8 @@ This uses the playback server from
 python playback.py 2026-12-10_19-04-43Z_MyServer_hallway.demo 32887
 ```
 
-Then connect OpenSpades to `aos://16777343:32887` (that's 127.0.0.1). You
+(Decompress a `.demo.gz` first: `gzip -dk file.demo.gz`.) Then connect
+OpenSpades to `aos://16777343:32887` (that's 127.0.0.1). You
 join as a spectator and can fly freely or follow any player in first or
 third person. Type these in chat:
 
@@ -176,9 +198,11 @@ third person. Type these in chat:
 
 The viewer uses player id 33, which OpenSpades (128 slots) and BetterSpades
 (256) accept. Playback of server demos hasn't been tried in OpenSpades yet,
-so treat the first one as a test. The original 0.75 Voxlap client is
-unverified. If a client crashes on load, tell a developer; the id is the
-`viewer_id` setting.
+so treat the first one as a test. The original 0.75 Voxlap client and
+XRSpades are unverified. If a client crashes on load or shows no viewer,
+set `viewer_id = "pool"`: the recorder then reserves a normal player id
+(0–31) that every client accepts, and the server holds one player fewer
+(`max_players` drops to 31).
 
 ### As a video from one player's eyes
 
@@ -239,6 +263,8 @@ print(len(raw), "reported,", len(ok), "accepted,",
 | `demo_recorder viewer_id must be 32-127 ...` at startup | Fix `viewer_id` in `[demo_recorder]` |
 | `writer job ... failed` warnings | Disk full, or no write permission on `directory`. The game keeps running; only that recording is affected |
 | `closed ... (disk_backlog ...)` | The disk couldn't keep up (full, failing, or busy with other jobs). Use a faster or less busy disk |
+| Players don't move in the demo | Check `world_updates` is `"auto"` (the default). `"server"` records only broadcast positions, which some servers never send |
+| `{ip_num}` is 0 in file names | The server doesn't know its public IP yet (`ip_getter`). Put the IP or a server tag in `file_name` as literal text |
 | `closed ... (too_many_errors ...)` | A script conflict in some hook. Send the log lines to a developer |
 | A `.part` file that never finishes | The server is still recording, or it crashed and hasn't been restarted yet |
 | The video has no HP or ammo | The `.meta.json` must sit next to the demo with the same name, or pass `--meta FILE` |
