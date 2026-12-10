@@ -1,0 +1,36 @@
+# systemd template: one recorder per server config.
+#   /etc/aos-liverec/<name>.toml  ->  systemctl enable --now aos-liverec@<name>
+# See ../README.md "Linux VM deployment".
+[Unit]
+Description=AoS live demo recorder (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=aosrec
+Group=aosrec
+WorkingDirectory=/opt/aos-liverec
+Environment=PYTHONPATH=/opt/aos-liverec
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m aos_liverec --config /etc/aos-liverec/%i.toml
+# SIGTERM finishes the open demo and leaves the server cleanly.
+KillSignal=SIGTERM
+TimeoutStopSec=60
+Restart=always
+RestartSec=15
+
+# Hardening: the recorder needs the network and its output folder only.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadWritePaths=/var/lib/aos-liverec
+ReadOnlyPaths=/etc/aos-liverec
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

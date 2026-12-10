@@ -1,0 +1,67 @@
+# aos_liverec settings: one file per server. Every option is optional except
+# [server] address; the values below are the defaults.
+# Run:  python3 -m aos_liverec --config /etc/aos-liverec/myserver.toml
+# Command-line options override this file.
+
+[server]
+# host:port, host (port 32887) or aos://<int>[:port] (the server-list form).
+address = "aos://16777343:32887"
+# Short name for file names and the output subfolder. Default: <host>_<port>.
+label = "myserver"
+# 3 = 0.75 (almost every server), 4 = 0.76.
+aos_version = 3
+
+[output]
+# Relative paths are relative to this config file.
+directory = "/var/lib/aos-liverec/demos"
+# Put each server's files in <directory>/<label>/.
+per_server_subdir = true
+# Fields: {date} {time} (UTC, from the file's first record) {server} {map}
+# ("map-" + 8 hex digits of a hash of the map download) {n} (counter) {name}
+# (the recorder's name for that connection).
+file_name = "{date}_{time}Z_{server}_{map}"
+# A new file starts at every map change. Set false to keep one file across
+# maps (max_minutes still applies).
+split_on_map = true
+# Also start a new file after this many minutes (0 = only per map). A
+# mid-map file opens with a keyframe that rebuilds the live map (see README).
+max_minutes = 30
+# Stop writing while fewer than this many other players are connected, after
+# empty_grace seconds; resume (with a keyframe) when they come back. 0 = always record.
+min_players = 1
+empty_grace = 60
+# gzip finished demos to .demo.gz.
+compress = false
+# Write <demo>.meta.json (connection, recorder name/client, RTT samples, splits).
+sidecar = true
+
+[identity]
+# Client profile(s) to claim. With several, one is picked at random for each
+# connection. What Piqueserver's /client (open to every player) shows:
+#   "openspades"        OpenSpades v0.1.5 on Windows 10
+#   "openspades-linux"  OpenSpades v0.1.5 on Linux
+#   "voxlap"            Probably Voxlap v0.75 on Windows  (the vanilla client)
+#   "betterspades"      BetterSpades v0.1.5 on <os_info>  (set os_info, below)
+client = ["openspades"]
+# Replace the profile's OS string, e.g. copy what a real player's /client shows.
+# os_info = "Windows 10"
+# Names: a fresh random name per connection, never reused (the history file
+# lives in the output folder). Optional list of names to use first, one per line.
+# names_file = "names.txt"
+name_history = "names_used.txt"
+# Seconds between the map arriving and joining the spectator team (random in
+# this range, like a person clicking "Spectator").
+join_delay = [1.5, 4.0]
+
+[connection]
+# Reconnect backoff in seconds: doubles from reconnect_min up to reconnect_max
+# (with jitter); resets after a connection that lasted 2 minutes.
+reconnect_min = 5
+reconnect_max = 120
+# When the server says "banned", wait this long before trying again.
+banned_retry = 1800
+# If the server puts the recorder on a team, ask for spectator again (3 tries,
+# then reconnect later).
+require_spectator = true
+# Seconds between RTT samples in the sidecar.
+rtt_interval = 10

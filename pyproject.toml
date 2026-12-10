@@ -20,16 +20,18 @@ dev = ["pytest>=8", "pillow>=10.1"]
 demo2mp4 = "aos_render.cli:main"
 aos-forensics = "aos_forensics.__main__:main"
 aos-viz = "aos_viz.cli:main"
+aos-liverec = "aos_liverec.__main__:main"
 
 # Each topic folder holds one importable package.
 [tool.setuptools]
-packages = ["aos_demo", "aos_render", "aos_render.headless", "aos_forensics", "aos_viz"]
+packages = ["aos_demo", "aos_render", "aos_render.headless", "aos_forensics", "aos_viz", "aos_liverec"]
 
 [tool.setuptools.package-dir]
 aos_demo = "core/aos_demo"
 aos_render = "demo-to-mp4/aos_render"
 aos_forensics = "zhang-research/aos_forensics"
 aos_viz = "tactical-viz/aos_viz"
+aos_liverec = "live-recorder/aos_liverec"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

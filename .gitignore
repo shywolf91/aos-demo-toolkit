@@ -23,6 +23,8 @@ out/
 *.meta.json
 *.part
 index.jsonl
+names_used.txt
+demos/
 *.vxl
 *.kv6
 samples/
