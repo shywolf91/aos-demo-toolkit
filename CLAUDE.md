@@ -2,7 +2,7 @@
 
 Toolkit for **Ace of Spades Classic 0.75 / 0.76** `.demo` files (the `aos_replay` v1 format). It covers parsing, player-POV video rendering, tactical visualization, trimming and evidence archiving, anti-cheat and lag forensics, and server-side recording on Piqueserver.
 
-> Status (2026-12-08): `aos_demo` (reader/writer, packets, VXL, WorldState, sessions/pose tracks) and `aos_render/headless` (ModernGL POV renderer, `demo2mp4.py` CLI) exist and are tested, as does `aos_forensics/aim.py` (XGuardian-style kill-window aim features + occlusion flags, `python -m aos_forensics aim <demo>`), and `aos_viz` (top-down minimap replay, heatmaps, isometric voxel time-lapse; `python -m aos_viz --help`, needs Pillow, ffmpeg for video). The rest of `aos_forensics` and the other packages below are still **planned**.
+> Status (2026-12-08): `aos_demo` (reader/writer, packets, VXL, WorldState, sessions/pose tracks) and `aos_render/headless` (ModernGL POV renderer, `demo2mp4.py` CLI) exist and are tested, as does `aos_forensics/aim.py` (XGuardian-style kill-window aim features + occlusion flags, `python -m aos_forensics aim <demo>`), and `aos_viz` (top-down minimap replay, heatmaps, isometric voxel time-lapse; `python -m aos_viz --help`, needs Pillow, ffmpeg for video). `piqueserver_recorder/scripts/demo_recorder.py` (server-side recorder, viewer id 33, `.meta.json` hit sidecar) exists and is tested against a fake server (`tests/test_recorder.py`) and a live Piqueserver 1.4.2. The rest of `aos_forensics` and the other packages below are still **planned**.
 
 ## Architecture map (planned)
 
@@ -16,7 +16,7 @@ demo-to-mp4/aos_render/      .demo -> .mp4 (CLI: demo-to-mp4/demo2mp4.py)
   headless/                  Pipeline B (preferred): ModernGL DDA raymarcher / Numba CPU raycaster -> ffmpeg pipe
 tactical-viz/aos_viz/        events.py (one-pass extraction), minimap, heatmap (movement/kills/nests/digging/building/grief), timelapse (iso voxel), CLI `aos-viz`
 zhang-research/aos_forensics/  XGuardian (Zhang et al.) aim study; later lag/flood/ESP/noclip/grief signals, ML export
-piqueserver_recorder/scripts/demo_recorder.py   Server-side recorder + .meta.json HitPacket sidecar
+piqueserver_recorder/       Server-side recorder: scripts/demo_recorder.py (+ .meta.json hit sidecar), README, config.example.toml, live_test/
 tests/             pytest; fixtures/ holds small synthetic demos; real captures via $AOS_SAMPLES_DIR
 docs/              sources.md, sample-captures.md (empirical findings)
 ```

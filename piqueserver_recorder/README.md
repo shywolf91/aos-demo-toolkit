@@ -1,0 +1,169 @@
+# Server-side `.demo` recorder for Piqueserver
+
+`scripts/demo_recorder.py` is a Piqueserver script that records every map
+on the server to an aos_replay v1 `.demo` file. It records what a spectator
+sees, plus a `.meta.json` sidecar with every hit packet the server received.
+It runs inside the server process. It is not a connection, so it takes no
+player slot and sends nothing to players.
+
+```
+piqueserver_recorder/
+  scripts/demo_recorder.py   the script (copy this onto the server)
+  config.example.toml        every option, with defaults
+  live_test/bots.py          two test bots for a local server
+  live_test/compare.py       checks server demos against a bot's client demo
+```
+
+Unit tests: [`tests/test_recorder.py`](../tests/test_recorder.py) (a fake
+server, output checked with `aos_demo`).
+
+**Status:** tested against Piqueserver 1.4.2 on Python 3.12, with two bots,
+team chat, an admin split and a map change. The script uses only the
+standard library, pyspades, piqueserver and twisted, and no syntax newer than
+Python 3.7. Piqueserver 1.4.x itself needs Python 3.10–3.12.
+
+## Install
+
+1. Copy `scripts/demo_recorder.py` to `<config_dir>/scripts/` on the server.
+2. Add `"demo_recorder"` to `scripts` in `config.toml`.
+3. Optionally add a `[demo_recorder]` section. See `config.example.toml`.
+   Every option has a default.
+4. Restart the server. The log shows
+   `demo_recorder: recording <file>.demo (players)` once `min_players`
+   connections are present.
+
+Admin command: `/demo status`, `/demo on`, `/demo off`, `/demo split`
+(starts a new file now).
+
+## What gets written
+
+In `directory` (default `<config_dir>/demos/`):
+
+| File | Contents |
+|---|---|
+| `2026-12-10_14-03-22Z_<server>_<map>.demo` | aos_replay v1: header `<BB` (1, 3), then `<fH` time + size + raw server→client packet. Time is seconds since the recording started (server clock). |
+| `…_<map>.meta.json` | `{"header": {...}, "events": [...], "summary": {...}}` |
+| `index.jsonl` | One line per finished demo: the summary plus `file`, `bytes`, `sha256` |
+
+A new file starts on every map change, every `max_length` minutes (default
+60), on `/demo split`, and when the server fills again after being empty.
+File names use UTC. Files are written as `*.part` and renamed when finished.
+On startup, a `.part` left by a crash is renamed, summarised with
+`"end_reason": "recovered"` and indexed.
+
+Sidecar events (each has `t`, demo-relative seconds, and `ev`):
+
+| `ev` | Fields |
+|---|---|
+| `header` | `server`, `map`, `started_utc`, `start_reason`, `viewer_id`, `aos_version`, `network_fps`, `tick` |
+| `hit_raw` | Every hit packet whose target exists, **before** server validation: `tick`, `shooter`, `victim`, `kill_type`, `damage`, `weapon`, `grenade`, `shooter_hp`, `victim_hp`, `shooter_pos`, `shooter_ori`, `victim_pos`, `dist` |
+| `hit` | Hits that passed validation, same fields plus `accepted` (false when a script cancelled it; `damage` is the final value) |
+| `login` / `leave` | `tick`, `player`, `name` (`ip` only with `sidecar_ips = true`) |
+| `end` | `reason`: `map_change`, `max_length`, `empty`, `admin`, `shutdown`, `disk_backlog`, `too_many_errors` |
+
+`tick` counts network updates since the server started. A gap in `tick`
+against `t` means the server itself stalled, not a player's connection.
+
+## How it records
+
+- **Broadcasts:** `broadcast_contained` is wrapped. Each packet the server
+  broadcasts is serialised once more and appended to a memory buffer. That
+  covers WorldUpdate, which `update_network` broadcasts once per tick.
+  Packets sent with a per-player `rule` (markers, per-player fog) are
+  skipped and counted in `skipped_rule`.
+- **Chat:** pyspades sends player chat and server messages to each player
+  separately, not as broadcasts, so `on_chat_sent` and `broadcast_chat` are
+  wrapped too. A recorder that only wraps `broadcast_contained` records no
+  chat. Messages sent to a single player (welcome text, command replies) are
+  not recorded.
+- **Start of each file:** a new file starts the way a joining client does.
+  MapStart comes first. The **live** map follows, through pyspades' own
+  `ProgressiveMapGenerator` at 10 chunks per tick (the same work as one
+  joining player). Then ExistingPlayer for each player and StateData with
+  `viewer_id`. State changes broadcast during the transfer (`save=True`)
+  are written after it, as the server does for real clients. Positions are
+  dropped until then.
+- **Disk writes:** the game thread never touches the disk. Every
+  `flush_interval` seconds the buffer goes to one writer thread, so writes
+  stay in order.
+- **Safety:** every hook is wrapped, so a recorder error is logged and never
+  reaches the game. After 50 errors in one recording, that recording is
+  closed.
+
+**Cost:** one extra serialisation per broadcast, which is microseconds. A
+few MB of RAM. One map compression per new file, spread over ticks. Disk
+use is roughly 15–35 MB per hour uncompressed, depending on player count.
+Nothing is compressed inside the server. If you want `.zst` files, run a
+separate low-priority job over finished `.demo` files.
+
+## The viewer id
+
+Players on vanilla Piqueserver get ids 0–31. The demo's viewer uses an id
+outside that range (default 33), so it never collides with a player.
+
+| Client | Max player id | Source |
+|---|---|---|
+| OpenSpades (and forks such as ZeroSpades) | 127 (128 slots, bounds-checked) | `Sources/Client/World.h`, since at least v0.1.3 |
+| BetterSpades | 255 | `src/player.h` `PLAYERS_MAX 256` |
+| aos_replay `playback.py` | 127 | packs the id as a signed byte |
+| 0.75 Voxlap client | **not verified** | closed source |
+
+`viewer_id` accepts 32–127, except 34 and 35. pyspades sends server chat as
+player 35. Before relying on the original 0.75 client, play one demo back in
+it.
+
+## Live test
+
+This needs a separate Python 3.10–3.12 environment with Piqueserver. Paths
+below are examples; keep everything outside the repository.
+
+```powershell
+uv venv -p 3.12 $env:TEMP\pq
+uv pip install --python $env:TEMP\pq\Scripts\python.exe piqueserver
+& $env:TEMP\pq\Scripts\piqueserver.exe --copy-config -d $env:TEMP\pqcfg
+```
+
+In `$env:TEMP\pqcfg\config.toml`:
+- Set a free `port`.
+- Set `ip_getter = ""`, so the server doesn't look up its public IP.
+- Add `"demo_recorder"` to `scripts`.
+- Set a local admin password under `[passwords]`.
+- Add `[demo_recorder]` with `min_players = 1`.
+
+Then copy `scripts/demo_recorder.py` into `$env:TEMP\pqcfg\scripts\`.
+
+Start the server:
+
+```powershell
+& $env:TEMP\pq\Scripts\piqueserver.exe -d $env:TEMP\pqcfg
+```
+
+In a second terminal, run the bots. Use the test password you set:
+
+```powershell
+& $env:TEMP\pq\Scripts\python.exe -I live_test\bots.py <port> $env:TEMP\pqrun <admin-password>
+```
+
+Then compare, using the toolkit's own Python:
+
+```powershell
+python live_test\compare.py $env:TEMP\pqcfg\demos $env:TEMP\pqrun\client_BotB.demo
+```
+
+`compare.py` checks that each server demo:
+- parses with no unknown records and no truncated tail,
+- has the viewer id in StateData,
+- has a map voxel-identical to one the bot downloaded.
+
+It then prints packet counts and chat side by side. It exits with code 1 if
+a check fails.
+
+## Limits
+
+- Messages the server sends to one player only are not recorded.
+- `rule=` broadcasts are skipped.
+- The sidecar has hits and joins, not per-player HP updates or ping.
+- The demo is a spectator view: no recorder-owned SetHP and no weapon
+  reloads.
+- The output holds player names, and IPs if enabled. Keep it on the server.
+  `*.demo` and `*.meta.json` are gitignored here; don't commit captures.

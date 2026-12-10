@@ -20,6 +20,9 @@ out/
 *.demo
 *.demoz
 *.demo.zst
+*.meta.json
+*.part
+index.jsonl
 *.vxl
 *.kv6
 samples/
