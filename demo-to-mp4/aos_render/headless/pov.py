@@ -20,6 +20,7 @@ from .gl_renderer import GLVoxelRenderer, camera_basis, player_boxes
 FIRE_PERIOD = {0: 0.5, 1: 0.11, 2: 1.0}   # seconds between shots (rifle, SMG, shotgun)
 
 KILL_FEED_SECS = 8.0
+DAMAGE_SECS = 0.8       # how long the damage marker stays up
 CHAT_FEED_SECS = 12.0
 DRAW_RADIUS = 160.0
 
@@ -42,6 +43,7 @@ class RenderOptions:
     viewmodel: bool = True           # draw the POV player's own weapon
     reveal: bool = False             # ghost players through walls (review aid, not game-accurate)
     esp: bool = False                # spectator ESP: box + name on every player (review aid)
+    meta: str | None = None          # server recorder sidecar (.meta.json): HP/ammo/damage HUD
 
 
 @dataclass(slots=True)
@@ -109,6 +111,10 @@ def render_pov(demo: Demo, session: Session, out: str | Path, opts: RenderOption
     if opts.hud:
         from .overlay import Hud
         hud = Hud(opts.size)
+    pstate = None
+    if opts.meta and hud is not None:
+        from aos_demo.meta import load_meta
+        pstate = load_meta(opts.meta).player_state(pid)
 
     nframes = int((t_end - t_start) * opts.fps) + 1
     uploaded_epoch = -1
@@ -207,6 +213,8 @@ def render_pov(demo: Demo, session: Session, out: str | Path, opts: RenderOption
                 info = _hud_info(ws, session, me, T, t_start, pose, dead,
                                  "DEAD" if dead else "", opts.reveal)
                 info.esp = esp_targets
+                if pstate is not None and not dead:
+                    _apply_player_state(info, pstate, session, T, pose)
                 frame = hud.draw(frame, info)
 
             ff.write(frame)
@@ -290,6 +298,24 @@ def _hud_info(ws, session: Session, me, T: float, t_start: float, pose, dead: bo
         status=status, respawn_in=(me.respawn_at - T) if (me and dead) else 0.0,
         stalled=bool(pose is not None and pose.stalled), feed=feed,
         firing=bool(me is not None and me.firing and me.alive), reveal=reveal)
+
+
+def _apply_player_state(info, pstate, session: Session, T: float, pose) -> None:
+    """Fill HP/ammo and recent damage from the sidecar track."""
+    snap = pstate.at(T, not_before=session.t_join)
+    info.hp, info.clip, info.reserve = snap.hp, snap.clip, snap.reserve
+    info.blocks, info.grenades = snap.blocks, snap.grenades
+    marks = []
+    f, r, _ = camera_basis(pose.ori)
+    for dmg in pstate.damage_between(T - DAMAGE_SECS, T):
+        age = (T - dmg.t) / DAMAGE_SECS
+        ang = None
+        if dmg.src is not None:
+            v = np.asarray(dmg.src, dtype=float) - pose.pos
+            if np.hypot(v[0], v[1]) >= 0.5:      # straight above/below: no direction
+                ang = float(np.degrees(np.arctan2(v @ r, v @ f)))
+        marks.append((age, ang))
+    info.damage = marks
 
 
 def print_progress(done: int, total: int, elapsed: float) -> None:

@@ -39,6 +39,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-viewmodel", action="store_true", help="hide the player's own weapon")
     ap.add_argument("--reveal", action="store_true", help="review aid: show players through walls as ghosts (red enemy, cyan team)")
     ap.add_argument("--esp", action="store_true", help="review aid: box outline + name on every player in their team colour (solid = in line of sight, dashed = hidden)")
+    ap.add_argument("--meta", type=Path, help="server recorder sidecar for the HP/ammo/damage display (default: <demo>.meta.json next to the demo, if present)")
+    ap.add_argument("--no-meta", action="store_true", help="ignore the sidecar: no HP/ammo/damage display")
     ap.add_argument("--codec", default="auto", choices=("auto", "x264", "nvenc", "qsv", "amf", "vp9", "av1"),
                     help="video encoder: auto = first working GPU H.264 encoder (NVENC, Quick Sync, AMF), else x264; "
                          "vp9/av1 write .webm by default")
@@ -85,7 +87,10 @@ def main(argv: list[str] | None = None) -> int:
         end = min(end, base + a.duration) if end is not None else base + a.duration
     opts = RenderOptions(fps=a.fps, size=a.size, fov=a.fov, hud=not a.no_hud, crf=a.crf,
                          preset=a.preset, codec=a.codec, start=a.start, end=end, drop_floating=not a.no_debris,
-                         models_dir=a.models, use_models=not a.no_models, viewmodel=not a.no_viewmodel, reveal=a.reveal, esp=a.esp)
+                         models_dir=a.models, use_models=not a.no_models, viewmodel=not a.no_viewmodel, reveal=a.reveal, esp=a.esp,
+                         meta=_meta_path(a))
+    if opts.meta:
+        print(f"HP/ammo from {opts.meta}", file=sys.stderr)
     print(f"rendering {sess.name!r} (id {sess.pid}) -> {out}", file=sys.stderr)
     try:
         res = render_pov(demo, sess, out, opts, progress=print_progress)
@@ -95,6 +100,19 @@ def main(argv: list[str] | None = None) -> int:
     print(f"done: {res.out}  [{res.t_start:.1f}s -> {res.t_end:.1f}s, {res.frames} frames, "
           f"stopped: {res.end_reason}, took {res.seconds:.0f}s]", file=sys.stderr)
     return 0
+
+
+def _meta_path(a) -> str | None:
+    if a.no_meta:
+        return None
+    if a.meta is not None:
+        if not a.meta.exists():
+            print(f"warning: sidecar {a.meta} not found; no HP/ammo display", file=sys.stderr)
+            return None
+        return str(a.meta)
+    from aos_demo.meta import find_meta
+    found = find_meta(a.demo)
+    return str(found) if found else None
 
 
 def _safe(name: str) -> str:

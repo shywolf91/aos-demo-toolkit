@@ -23,6 +23,8 @@ Copy this file into ``<config_dir>/scripts/`` and add ``"demo_recorder"`` to
     sidecar = true             # write <demo>.meta.json
     sidecar_ips = false        # put player IPs in the sidecar
     map_chunks_per_tick = 10   # same pace as a joining client
+    player_state = true        # HP/ammo/blocks/grenades of every player in the sidecar
+    state_interval = 0.5       # seconds between player-state samples
 
 Admin command: ``/demo [status|on|off|split]``.
 
@@ -55,6 +57,13 @@ How it works
   instead of letting memory grow.
 * Every hook is wrapped so a recorder error is logged and never reaches the
   server.
+* Player state for the sidecar: the SetHP, WeaponReload and Restock packets
+  pyspades sends to one player are logged exactly (``hp``, ``reload``,
+  ``restock`` events, with the damage source position), and every
+  ``state_interval`` seconds each player's HP, clip, reserve, blocks and
+  grenades are sampled; only rows that changed are written (``state``).
+  These packets cannot go into the .demo itself: a viewer would apply every
+  player's HP to its own HUD.
 
 The viewer id
 -------------
@@ -82,13 +91,15 @@ import threading
 import time
 import types
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 DEMO_FILE_VERSION = 1
 HEADER = struct.Struct("<BB")
 REC_HEAD = struct.Struct("<fH")
 MAP_CHUNK_SIZE = 8192
 CHAT_ALL, CHAT_TEAM = 0, 1
+SET_HP, RESTOCK, WEAPON_RELOAD = 5, 26, 28
+PRIVATE_IDS = frozenset((SET_HP, RESTOCK, WEAPON_RELOAD))
 RESERVED_IDS = frozenset((34, 35))
 MAX_HOOK_ERRORS = 50           # per recording, before it is closed
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9.-]+")
@@ -110,6 +121,8 @@ class Settings(object):
         ("sidecar", True),
         ("sidecar_ips", False),
         ("map_chunks_per_tick", 10),
+        ("player_state", True),
+        ("state_interval", 0.5),
     )
 
     def __init__(self, **kwargs):
@@ -128,6 +141,8 @@ class Settings(object):
         self.sidecar = bool(self.sidecar)
         self.sidecar_ips = bool(self.sidecar_ips)
         self.map_chunks_per_tick = max(1, int(self.map_chunks_per_tick))
+        self.player_state = bool(self.player_state)
+        self.state_interval = max(0.1, float(self.state_interval))
         if not 32 <= self.viewer_id <= 127 or self.viewer_id in RESERVED_IDS:
             raise ValueError("demo_recorder viewer_id must be 32-127 and not 34/35, got %d"
                              % self.viewer_id)
@@ -210,6 +225,7 @@ class DemoFiles(object):
     def write(self, demo_bytes, meta_lines):
         if demo_bytes:
             if self._demo_fh is None:
+                os.makedirs(self.root, exist_ok=True)   # survives the folder being cleared
                 self._demo_fh = open(self.demo_part, "ab")
             self._demo_fh.write(demo_bytes)
             self._demo_fh.flush()              # to the OS, so a crash keeps it
@@ -217,6 +233,7 @@ class DemoFiles(object):
             self.size += len(demo_bytes)
         if meta_lines:
             if self._meta_fh is None:
+                os.makedirs(self.root, exist_ok=True)
                 self._meta_fh = open(self.meta_part, "a", encoding="utf-8")
             self._meta_fh.write("".join(line + "\n" for line in meta_lines))
             self._meta_fh.flush()
@@ -261,6 +278,7 @@ def _finish_meta(part_path, final_path, summary):
 
 
 def _append_index(index_path, summary):
+    os.makedirs(os.path.dirname(index_path) or ".", exist_ok=True)
     with open(index_path, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(summary, separators=(",", ":"), sort_keys=True) + "\n")
 
@@ -303,7 +321,10 @@ class Recording(object):
         self.closed = False
         self.errors = 0
         self.stats = {"packets": 0, "dropped_while_loading": 0, "skipped_rule": 0,
-                      "skipped_team": 0, "chat": 0, "hits_raw": 0, "hits": 0}
+                      "skipped_team": 0, "chat": 0, "hits_raw": 0, "hits": 0,
+                      "hp_events": 0, "state_rows": 0}
+        self.last_state = {}                   # pid -> last row written
+        self.next_state = 0.0                  # recording time of the next sample
         self.event("header", **header)
 
     def now(self):
@@ -564,6 +585,10 @@ class DemoRecorder(object):
     def on_tick(self):
         self.tick += 1
         rec = self.rec
+        if (rec is not None and self.settings.player_state and self.settings.sidecar
+                and rec.now() >= rec.next_state):
+            rec.next_state = rec.now() + self.settings.state_interval
+            self.sample_state(rec)
         if rec is not None and rec.loading:
             chunk_cls = self.deps.loaders.MapChunk
 
@@ -644,6 +669,52 @@ class DemoRecorder(object):
         else:
             rec.stats["hits_raw"] += 1
         rec.event(ev, **row)
+
+    def sample_state(self, rec):
+        """Write [pid, hp, clip, reserve, blocks, grenades] for players whose
+        values changed since the last sample."""
+        rows = []
+        seen = set()
+        for player in list(self.protocol.players.values()):
+            pid = player.player_id
+            team = getattr(player, "team", None)
+            if pid is None or team is None or getattr(team, "spectator", False):
+                continue
+            weapon = getattr(player, "weapon_object", None)
+            row = [pid, player.hp,
+                   weapon.get_ammo() if weapon is not None else None,
+                   weapon.current_stock if weapon is not None else None,
+                   player.blocks, player.grenades]
+            seen.add(pid)
+            if rec.last_state.get(pid) != row:
+                rec.last_state[pid] = row
+                rows.append(row)
+        for pid in [p for p in rec.last_state if p not in seen]:
+            del rec.last_state[pid]
+        if rows:
+            rec.stats["state_rows"] += len(rows)
+            rec.event("state", tick=self.tick, p=rows)
+
+    def on_private(self, player, contained):
+        """A packet pyspades sends to one player only (SetHP, WeaponReload, Restock)."""
+        rec = self.rec
+        if rec is None or not self.settings.sidecar or not self.settings.player_state:
+            return
+        pid = player.player_id
+        if pid is None:
+            return
+        pkt = contained.id
+        if pkt == SET_HP:
+            src = (contained.source_x, contained.source_y, contained.source_z)
+            rec.stats["hp_events"] += 1
+            rec.event("hp", tick=self.tick, player=pid, hp=contained.hp,
+                      fall=not contained.not_fall,
+                      src=[round(v, 3) for v in src] if any(src) else None)
+        elif pkt == WEAPON_RELOAD:
+            rec.event("reload", tick=self.tick, player=pid, clip=contained.clip_ammo,
+                      reserve=contained.reserve_ammo)
+        elif pkt == RESTOCK:
+            rec.event("restock", tick=self.tick, player=pid)
 
     def on_login(self, player):
         rec = self.rec
@@ -741,6 +812,13 @@ def make_classes(protocol, connection, settings, deps):
             if rec is not None:
                 rec.safe(rec.on_player_chat, self, value, global_message)
             return connection.on_chat_sent(self, value, global_message, *args, **kwargs)
+
+        def send_contained(self, contained, *args, **kwargs):
+            if getattr(contained, "id", None) in PRIVATE_IDS:
+                rec = self._demo()
+                if rec is not None:
+                    rec.safe(rec.on_private, self, contained)
+            return connection.send_contained(self, contained, *args, **kwargs)
 
         def on_unvalidated_hit(self, hit_amount, hit_player, kill_type, grenade,
                                *args, **kwargs):

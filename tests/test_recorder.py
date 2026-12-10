@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from aos_demo.meta import find_meta, load_meta
 from aos_demo.reader import read_demo
 from aos_demo.state import new_state
 from tests.fixtures.synth import block_action, create_player, flat_vxl, state_data, world_update
@@ -137,6 +138,33 @@ class BaseProtocol:
         self.players = {}
 
 
+class FakeWeapon:
+    def __init__(self):
+        self.clip, self.current_stock = 10, 50
+
+    def get_ammo(self):
+        return self.clip
+
+
+class SetHP:
+    id = 5
+
+    def __init__(self, hp, src=(0.0, 0.0, 0.0), fall=False):
+        self.hp, self.not_fall = hp, int(not fall)
+        self.source_x, self.source_y, self.source_z = src
+
+
+class WeaponReload:
+    id = 28
+
+    def __init__(self, pid, clip, reserve):
+        self.player_id, self.clip_ammo, self.reserve_ammo = pid, clip, reserve
+
+
+class Restock:
+    id = 26
+
+
 class BaseConnection:
     hit_result = None
 
@@ -144,12 +172,18 @@ class BaseConnection:
         self.protocol, self.player_id, self.name = protocol, pid, name
         self.team = types.SimpleNamespace(id=team)
         self.weapon, self.tool, self.kills, self.hp = 0, 2, 0, 100
+        self.blocks, self.grenades = 50, 3
+        self.weapon_object = FakeWeapon()
+        self.private = []
         self.color = (10, 20, 30)
         self.address = ("203.0.113.7", 32887)
         self.world_object = types.SimpleNamespace(position=Vec(*pos), orientation=Vec(1.0, 0.0, 0.0))
 
     def on_chat_sent(self, value, global_message):
         pass
+
+    def send_contained(self, contained, sequence=False):
+        self.private.append(contained)
 
     def on_unvalidated_hit(self, hit_amount, hit_player, kill_type, grenade):
         pass
@@ -392,3 +426,70 @@ def test_viewer_id_accepted(vid):
 def test_unknown_option_rejected():
     with pytest.raises(TypeError):
         dr.Settings(directroy="x")
+
+
+def test_player_state_sidecar(env):
+    proto, C = env.build()
+    proto.set_map(flat_vxl())
+    alice = join(proto, C, 1, "Alice", pos=(100.0, 100.0, 50.0))
+    env.loops[0]()
+    ticks(proto, env.clock, 30)                        # map sent; first state sample at t=0
+    alice.weapon_object.clip = 7                       # fired 3 shots
+    alice.send_contained(SetHP(60, src=(110.0, 100.0, 50.0)))
+    alice.hp = 60
+    ticks(proto, env.clock, 6)                         # next sample picks up clip 7
+    alice.send_contained(WeaponReload(1, 10, 47))
+    alice.weapon_object.clip, alice.weapon_object.current_stock = 10, 47
+    alice.send_contained(SetHP(45, fall=True))
+    alice.hp = 45
+    ticks(proto, env.clock, 6)
+    alice.send_contained(Restock())
+    alice.hp, alice.blocks = 100, 50
+    ticks(proto, env.clock, 6)
+    assert len(alice.private) == 4                     # the server still sent everything
+    finish(env)
+
+    demo_path = next(env.dir.glob("*.demo"))
+    meta = load_meta(find_meta(demo_path))
+    kinds = [e["ev"] for e in meta.events]
+    assert {"state", "hp", "reload", "restock"} <= set(kinds)
+    assert meta.summary["hp_events"] == 2 and meta.summary["state_rows"] >= 3
+    first = meta.events_of("state")[0]
+    assert first["p"] == [[1, 100, 10, 50, 50, 3]]     # full snapshot at the start
+
+    ps = meta.player_state(1)
+    hp_ev = meta.events_of("hp")
+    t_hit, t_fall = hp_ev[0]["t"], hp_ev[1]["t"]
+    snap = ps.at(t_hit)
+    assert snap.hp == 60 and snap.blocks == 50 and snap.grenades == 3
+    assert ps.at(t_fall).hp == 45 and ps.at(t_fall).clip == 10 and ps.at(t_fall).reserve == 47
+    assert [(d.lost, d.src, d.fall) for d in ps.damage] == [(40, (110.0, 100.0, 50.0), False),
+                                                            (15, None, True)]
+    assert ps.at(meta.events_of("restock")[0]["t"]).hp == 100
+    assert ps.at(t_hit, not_before=t_hit + 0.01).hp is None   # id reused by someone else
+    assert meta.player_state(9) is None
+
+
+def test_player_state_can_be_disabled(env):
+    proto, C = env.build(player_state=False)
+    proto.set_map(flat_vxl())
+    alice = join(proto, C, 1, "Alice")
+    env.loops[0]()
+    ticks(proto, env.clock, 30)
+    alice.send_contained(SetHP(60))
+    finish(env)
+    meta = load_meta(find_meta(next(env.dir.glob("*.demo"))))
+    assert not meta.events_of("state", "hp")
+
+
+def test_demo_folder_deleted_while_running(env):
+    import shutil
+    proto, C = env.build()
+    proto.set_map(flat_vxl())
+    join(proto, C, 1, "Alice")
+    proto.demo_recorder.writer.drain()
+    shutil.rmtree(env.dir)                             # an operator clears old demos
+    env.loops[0]()
+    ticks(proto, env.clock, 30)
+    finish(env)
+    assert len(list(env.dir.glob("*.demo"))) == 1 and (env.dir / "index.jsonl").exists()

@@ -1,8 +1,9 @@
 """Two minimal AoS 0.75 bots for a local recorder test (see ../README.md).
 
 Each bot records what it receives as a client-side .demo, joins a team after
-every map load and chats; bot A shoots bot B, logs in as admin, splits the
-recording and advances the map.
+every map load and chats; bot A shoots bot B, fires and reloads its rifle,
+throws a grenade a few blocks away (so the server sends it WeaponReload
+and SetHP), logs in as admin, splits the recording and advances the map.
 
 Run with the Python that has Piqueserver installed (it provides `enet`):
     python -I bots.py <port> <outdir> <admin-password>
@@ -29,6 +30,7 @@ class Bot:
         self.joined_maps = 0
         self.maps = 0
         self.connected = False
+        self.pos = None
 
     def send(self, data):
         self.peer.send(0, enet.Packet(data, enet.PACKET_FLAG_RELIABLE))
@@ -38,6 +40,19 @@ class Bot:
 
     def hit(self, victim):
         self.send(bytes([5, victim, 1]))           # torso
+
+    def fire(self, on):
+        self.send(bytes([4, self.pid, 1 if on else 0]))
+
+    def reload(self):
+        self.send(bytes([28, self.pid, 0, 0]))
+
+    def grenade_near(self, up=9.0, fuse=0.2):
+        """A grenade `up` blocks overhead (z points down, so up is -z), where the sky
+        gives a clear line of sight. Damage is 4096 / distance^2, so ~50 HP: it hurts
+        without killing and the server sends SetHP."""
+        x, y, z = self.pos
+        self.send(bytes([6, self.pid]) + struct.pack("<f3f3f", fuse, x, y, z - up, 0, 0, 0))
 
     def pump(self):
         while True:
@@ -51,6 +66,8 @@ class Bot:
                 self.demo += struct.pack("<fH", time.monotonic() - self.t0, len(data)) + data
                 if data[0] == 18:
                     self.maps += 1
+                elif data[0] == 12 and len(data) >= 16 and data[1] == self.pid:
+                    self.pos = struct.unpack_from("<3f", data, 4)
                 elif data[0] == 15:
                     self.pid = data[1]
                     # join: ExistingPlayer(pid, team, weapon, tool, kills, b, g, r, name)
@@ -89,6 +106,14 @@ run_for(bots, 2)
 a.chat("hello everyone")
 b.chat("green team only", team=True)
 a.hit(b.pid)
+a.fire(True)
+run_for(bots, 1.2)
+a.fire(False)
+run_for(bots, 0.3)
+a.reload()
+run_for(bots, 3.0)                            # rifle reload takes 2.5 s
+a.grenade_near()
+run_for(bots, 1.0)
 a.chat("/login " + ADMIN_PW)
 run_for(bots, 1)
 a.chat("/demo status")

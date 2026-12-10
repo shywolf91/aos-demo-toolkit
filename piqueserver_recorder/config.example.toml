@@ -39,3 +39,9 @@ sidecar_ips = false
 # Map chunks (8 KB each) sent into a new recording per network tick: the same
 # pace and cost as one joining player.
 map_chunks_per_tick = 10
+# Log every player's HP, ammo (clip/reserve), blocks and grenades in the
+# sidecar, plus exact damage (with its source position), reloads and restocks.
+# demo2mp4 uses this to draw the player's real HP/ammo and damage markers.
+player_state = true
+# Seconds between player-state samples (only changed values are written).
+state_interval = 0.5

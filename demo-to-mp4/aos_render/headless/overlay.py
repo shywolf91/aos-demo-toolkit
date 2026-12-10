@@ -33,6 +33,14 @@ class HudInfo:
     firing: bool = False
     reveal: bool = False
     esp: list | None = None
+    # from the server recorder's sidecar (None = unknown, panel hidden)
+    hp: int | None = None
+    clip: int | None = None
+    reserve: int | None = None
+    blocks: int | None = None
+    grenades: int | None = None
+    # recent damage: (age 0..1, screen angle in degrees from straight ahead, or None)
+    damage: list | None = None
 
 
 class Hud:
@@ -68,6 +76,64 @@ class Hud:
         sub = f"{e.dist:.0f}m" + ("" if e.visible else " hidden")
         tw = d.textlength(sub, font=self.small)
         _shadow_text(d, ((x0 + x1) / 2 - tw / 2, y1 + int(3 * s)), sub, self.small, (230, 230, 230))
+
+    def _draw_status(self, d, info: HudInfo) -> None:
+        """Bottom-right panel: HP, ammo, blocks, grenades (as the player saw them)."""
+        s = self.scale
+        hp = max(0, info.hp)
+        hp_col = (255, 80, 70) if hp <= 25 else (255, 210, 90) if hp <= 50 else (235, 235, 235)
+        right = self.w - int(16 * s)
+        y = self.h - int(62 * s)
+        text = f"{hp}"
+        tw = d.textlength(text, font=self.big)
+        _shadow_text(d, (right - tw, y - int(10 * s)), text, self.big, hp_col)
+        label = "HP"
+        lw = d.textlength(label, font=self.small)
+        _shadow_text(d, (right - tw - lw - int(8 * s), y + int(14 * s)), label, self.small, hp_col)
+        # health bar
+        bar_w, bar_h = int(150 * s), max(4, int(6 * s))
+        x0 = right - bar_w
+        yb = self.h - int(14 * s) - bar_h
+        d.rectangle((x0, yb, right, yb + bar_h), fill=(0, 0, 0, 150))
+        d.rectangle((x0, yb, x0 + int(bar_w * min(hp, 100) / 100), yb + bar_h), fill=(*hp_col, 230))
+
+        parts = []
+        if info.clip is not None:
+            parts.append(f"ammo {max(0, info.clip)}" + (f" / {info.reserve}" if info.reserve is not None else ""))
+        if info.blocks is not None:
+            parts.append(f"blocks {max(0, info.blocks)}")
+        if info.grenades is not None:
+            parts.append(f"nades {max(0, info.grenades)}")
+        if parts:
+            text = "   ".join(parts)
+            tw = d.textlength(text, font=self.font)
+            low = info.clip is not None and info.clip <= 0
+            _shadow_text(d, (right - tw, y - int(36 * s)), text, self.font,
+                         (255, 120, 90) if low else (230, 230, 230))
+
+    def _draw_damage(self, d, damage: list) -> None:
+        """Red screen edge and a direction marker around the crosshair."""
+        import math
+        s = self.scale
+        cx, cy = self.w / 2, self.h / 2
+        strength = max(1.0 - age for age, _ in damage)
+        edge = int(26 * s)
+        a = int(120 * strength)
+        for box in ((0, 0, self.w, edge), (0, self.h - edge, self.w, self.h),
+                    (0, 0, edge, self.h), (self.w - edge, 0, self.w, self.h)):
+            d.rectangle(box, fill=(200, 0, 0, a))
+        rad = int(95 * s)
+        for age, ang in damage:
+            if ang is None:
+                continue
+            alpha = int(230 * (1.0 - age))
+            th = math.radians(ang)           # 0 = ahead (up on screen), clockwise
+            ux, uy = math.sin(th), -math.cos(th)
+            px, py = -uy, ux
+            tip = (cx + ux * (rad + 16 * s), cy + uy * (rad + 16 * s))
+            b1 = (cx + ux * rad + px * 11 * s, cy + uy * rad + py * 11 * s)
+            b2 = (cx + ux * rad - px * 11 * s, cy + uy * rad - py * 11 * s)
+            d.polygon((tip, b1, b2), fill=(255, 40, 30, alpha), outline=(0, 0, 0, alpha // 2))
 
     def draw(self, frame: np.ndarray, info: HudInfo) -> np.ndarray:
         from PIL import Image, ImageDraw
@@ -121,6 +187,11 @@ class Hud:
         for text in chats:
             _shadow_text(d, (int(12 * s), y), text[:120], self.small, (230, 230, 255))
             y += int(20 * s)
+
+        if info.hp is not None:
+            self._draw_status(d, info)
+        if info.damage:
+            self._draw_damage(d, info.damage)
 
         if info.status:
             msg = info.status

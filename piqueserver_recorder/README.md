@@ -6,8 +6,12 @@ sees, plus a `.meta.json` sidecar with every hit packet the server received.
 It runs inside the server process. It is not a connection, so it takes no
 player slot and sends nothing to players.
 
+Operators and staff: start with **[GUIDE.md](GUIDE.md)** (install, admin
+commands, day-to-day running, watching demos, using the sidecar for reports).
+
 ```
 piqueserver_recorder/
+  GUIDE.md                   operator and staff guide
   scripts/demo_recorder.py   the script (copy this onto the server)
   config.example.toml        every option, with defaults
   live_test/bots.py          two test bots for a local server
@@ -58,11 +62,21 @@ Sidecar events (each has `t`, demo-relative seconds, and `ev`):
 | `header` | `server`, `map`, `started_utc`, `start_reason`, `viewer_id`, `aos_version`, `network_fps`, `tick` |
 | `hit_raw` | Every hit packet whose target exists, **before** server validation: `tick`, `shooter`, `victim`, `kill_type`, `damage`, `weapon`, `grenade`, `shooter_hp`, `victim_hp`, `shooter_pos`, `shooter_ori`, `victim_pos`, `dist` |
 | `hit` | Hits that passed validation, same fields plus `accepted` (false when a script cancelled it; `damage` is the final value) |
+| `state` | `tick`, `p`: rows `[player, hp, clip, reserve, blocks, grenades]`, written every `state_interval` s for players whose values changed (the first sample has everyone) |
+| `hp` | Exact SetHP the server sent: `player`, `hp`, `fall`, `src` (attacker or grenade position; null for no direction) |
+| `reload` / `restock` | `player`, plus `clip` and `reserve` for reloads |
 | `login` / `leave` | `tick`, `player`, `name` (`ip` only with `sidecar_ips = true`) |
 | `end` | `reason`: `map_change`, `max_length`, `empty`, `admin`, `shutdown`, `disk_backlog`, `too_many_errors` |
 
 `tick` counts network updates since the server started. A gap in `tick`
 against `t` means the server itself stalled, not a player's connection.
+
+HP, ammo and damage are sent to one player only, so they can't go into the
+`.demo`: a viewer would apply every player's HP to its own HUD. They go in
+the sidecar instead. `demo2mp4` picks up `<demo>.meta.json` automatically
+(or `--meta PATH`; `--no-meta` to skip it) and draws the rendered player's
+HP, ammo, blocks, grenades and damage markers. `aos_demo.meta` reads the
+sidecar for other tools.
 
 ## How it records
 
@@ -162,8 +176,8 @@ a check fails.
 
 - Messages the server sends to one player only are not recorded.
 - `rule=` broadcasts are skipped.
-- The sidecar has hits and joins, not per-player HP updates or ping.
-- The demo is a spectator view: no recorder-owned SetHP and no weapon
-  reloads.
+- The sidecar has no ping, client version or server cheat flags yet.
+- Ammo between samples comes from the server's own estimate
+  (`weapon_object.get_ammo()`), sampled every `state_interval` seconds.
 - The output holds player names, and IPs if enabled. Keep it on the server.
   `*.demo` and `*.meta.json` are gitignored here; don't commit captures.

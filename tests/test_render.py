@@ -46,3 +46,49 @@ def test_real_sample_sessions():
         pytest.skip("sample missing")
     s = {x.name: x for x in list_sessions(read_demo(p))}
     assert s["Luccs"].t_left is not None and s["AoS Observer"].poses == 0
+
+
+def test_hud_draws_player_state():
+    import numpy as np
+    pytest.importorskip("PIL")
+    from aos_render.headless.overlay import Hud, HudInfo
+    hud = Hud((320, 180))
+    base = dict(t=1.0, t_rel=0.0, name="A", pid=1, team_name="Blue", team_rgb=0x0000FF,
+                weapon="Rifle", tool="Gun", kills=0, status="", respawn_in=0.0, stalled=False, feed=[])
+    blank = np.zeros((180, 320, 3), dtype=np.uint8)
+    plain = hud.draw(blank.copy(), HudInfo(**base))
+    full = hud.draw(blank.copy(), HudInfo(**base, hp=20, clip=0, reserve=30, blocks=12, grenades=1,
+                                          damage=[(0.1, 90.0), (0.5, None)]))
+    assert full[-30:, 200:].any() and not plain[-30:, 200:].any()   # bottom-right panel
+    assert full[2, 160, 0] > 60 and full[2, 160, 1] == 0 and plain[2, 160, 0] == 0   # red edge
+
+
+def test_damage_direction_from_sidecar():
+    import numpy as np
+    from types import SimpleNamespace
+    from aos_demo.meta import Meta
+    from aos_render.headless.pov import _apply_player_state
+    meta = Meta({}, [{"t": 0.0, "ev": "state", "p": [[1, 100, 10, 50, 50, 3]]},
+                     {"t": 1.0, "ev": "hp", "player": 1, "hp": 70, "fall": False, "src": [10.0, 20.0, 5.0]}], {})
+    info = SimpleNamespace()
+    pose = SimpleNamespace(pos=np.array([10.0, 10.0, 5.0]), ori=np.array([1.0, 0.0, 0.0]))
+    sess = SimpleNamespace(t_join=0.0)
+    _apply_player_state(info, meta.player_state(1), sess, 1.2, pose)
+    assert info.hp == 70 and info.clip == 10 and info.blocks == 50
+    (age, ang), = info.damage
+    assert 0 < age < 1
+    # attacker at +y while looking +x: AoS z points down, so +y is to the right (+90)
+    assert abs(abs(ang) - 90.0) < 1e-6
+
+
+def test_damage_from_straight_above_has_no_direction():
+    import numpy as np
+    from types import SimpleNamespace
+    from aos_demo.meta import Meta
+    from aos_render.headless.pov import _apply_player_state
+    meta = Meta({}, [{"t": 0.0, "ev": "state", "p": [[1, 100, 10, 50, 50, 3]]},
+                     {"t": 1.0, "ev": "hp", "player": 1, "hp": 40, "src": [10.1, 10.0, -4.0]}], {})
+    info = SimpleNamespace()
+    pose = SimpleNamespace(pos=np.array([10.0, 10.0, 5.0]), ori=np.array([1.0, 0.0, 0.0]))
+    _apply_player_state(info, meta.player_state(1), SimpleNamespace(t_join=0.0), 1.1, pose)
+    assert info.damage[0][1] is None
