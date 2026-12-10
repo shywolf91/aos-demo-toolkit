@@ -75,7 +75,7 @@ def resolve_codec(codec: str, ffmpeg: str | None = None) -> str:
 class FFmpegWriter:
     def __init__(self, out: str | Path, size: tuple[int, int], fps: int,
                  crf: int = 20, preset: str = "veryfast", ffmpeg: str | None = None,
-                 codec: str = "auto") -> None:
+                 codec: str = "auto", threads: int | None = None) -> None:
         exe = ffmpeg or shutil.which("ffmpeg")
         if not exe:
             raise RuntimeError("ffmpeg not found on PATH")
@@ -85,8 +85,10 @@ class FFmpegWriter:
         mux = ["-movflags", "+faststart"] if Path(out).suffix.lower() in (".mp4", ".mov") else []
         self.proc = subprocess.Popen(
             [exe, "-y", "-loglevel", "error",
+             *(["-filter_threads", "1"] if threads else []),
              "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-",
              "-c:v", _ENCODER[self.codec], *_quality_args(self.codec, crf, preset),
+             *(["-threads", str(threads)] if threads else []),
              "-pix_fmt", "yuv420p", *mux, str(out)],
             stdin=subprocess.PIPE,
             env={**os.environ, "SVT_LOG": "1"},  # SVT-AV1 banner -> errors only

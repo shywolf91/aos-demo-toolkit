@@ -40,6 +40,8 @@ uniform sampler2D inst;     // RGBA32F, 6 texels per instance row
 uniform int ngroup;
 uniform vec4 gsph[MAX_GROUPS];   // bounding sphere xyz, r
 uniform vec4 grng[MAX_GROUPS];   // first instance, count
+uniform vec4 grect[MAX_GROUPS];  // conservative screen rect in uv (xmin, ymin, xmax, ymax)
+uniform vec4 vmRect;
 uniform int vmStart;             // first-person weapon instances (drawn on top)
 uniform int vmCount;
 uniform int reveal;              // 1 = show occluded players as ghosts (review aid)
@@ -177,6 +179,7 @@ void main() {
     float ghostT = 1e30;
     vec3 ghostCol = vec3(0.0);
     for (int g = 0; g < ngroup; ++g) {
+        if (uv.x < grect[g].x || uv.y < grect[g].y || uv.x > grect[g].z || uv.y > grect[g].w) continue;
         vec3 oc = eye - gsph[g].xyz;
         float b = dot(oc, dir);
         float cc = dot(oc, oc) - gsph[g].w * gsph[g].w;
@@ -202,7 +205,8 @@ void main() {
     // first-person weapon, always on top, no fog
     float tVm = 1e30;
     vec3 colVm = vec3(0.0);
-    for (int i = vmStart; i < vmStart + vmCount; ++i) trace_inst(i, dir, tVm, colVm);
+    if (uv.x >= vmRect.x && uv.y >= vmRect.y && uv.x <= vmRect.z && uv.y <= vmRect.w)
+        for (int i = vmStart; i < vmStart + vmCount; ++i) trace_inst(i, dir, tVm, colVm);
     if (tVm < 1e29) c = colVm;
     if (tint > 0.0) {
         float g = dot(c, vec3(0.299, 0.587, 0.114));
@@ -234,11 +238,12 @@ def pack_volume(solid: np.ndarray, color: np.ndarray) -> np.ndarray:
 
 
 class GLVoxelRenderer:
-    def __init__(self, size: tuple[int, int], fov_x_deg: float = 90.0, fog_end: float = 128.0) -> None:
-        import moderngl  # lazy heavy dep
+    def __init__(self, size: tuple[int, int], fov_x_deg: float = 90.0, fog_end: float = 128.0,
+                 backend: str = "auto", threads: int | None = None, mesa_dll: str | None = None) -> None:
+        from .backend import create_context
 
         self.w, self.h = size
-        self.ctx = moderngl.create_standalone_context()
+        self.ctx, self.backend = create_context(backend, threads, mesa_dll)
         self.prog = self.ctx.program(vertex_shader=VERT, fragment_shader=FRAG)
         tri = np.array([-1, -1, 3, -1, -1, 3], dtype="f4")
         self.vbo = self.ctx.buffer(tri.tobytes())
@@ -251,6 +256,7 @@ class GLVoxelRenderer:
         self.prog["tanX"].value = float(tan_x)
         self.prog["tanY"].value = float(tan_x * self.h / self.w)
         self.prog["fogEnd"].value = float(fog_end)
+        self.fog_end = float(fog_end)
         self._map = None
         self.models = None
         self.atlas_tex = None
@@ -275,15 +281,57 @@ class GLVoxelRenderer:
         self.inst_tex = self.ctx.texture((6, MAX_INST), 4, dtype="f4")
         self.inst_tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
 
-    def _upload_instances(self, groups, viewmodel) -> None:
-        """groups: list of (center xyz, radius, [Instance]); viewmodel: [Instance]."""
+    def _sphere_rect(self, center, radius: float, eye, f, r, u):
+        """Conservative uv rect of a sphere, or None if it cannot be on screen
+        (behind the camera, outside the view, or past the fog)."""
+        v = np.asarray(center, dtype=np.float64) - eye
+        if np.hypot(v[0], v[1]) - radius > self.fog_end:
+            return None
+        d = float(v @ f)
+        if d < -radius:
+            return None
+        if d <= radius * 1.05:                 # camera inside / touching the sphere
+            return (-1.0, -1.0, 1.0, 1.0)
+        dn = d - radius                         # nearest depth: largest projection
+        cx = float(v @ r) / (d * self.tan_x)
+        cy = float(v @ u) / (d * self.tan_y)
+        hx = radius / (dn * self.tan_x) * 1.1
+        hy = radius / (dn * self.tan_y) * 1.1
+        rect = (cx - hx, cy - hy, cx + hx, cy + hy)
+        if rect[2] < -1 or rect[0] > 1 or rect[3] < -1 or rect[1] > 1:
+            return None
+        return rect
+
+    def _instance_rect(self, ins, eye, f, r, u):
+        sx, sy, sz = self.models.models[ins.model].size
+        xs, ys = [], []
+        for cx in (0, sx):
+            for cy in (0, sy):
+                for cz in (0, sz):
+                    v = (ins.m @ np.array([cx, cy, cz, 1.0]))[:3] - eye
+                    d = float(v @ f)
+                    if d < 0.02:
+                        return (-1.0, -1.0, 1.0, 1.0)
+                    xs.append(float(v @ r) / (d * self.tan_x))
+                    ys.append(float(v @ u) / (d * self.tan_y))
+        return (min(xs) - 0.02, min(ys) - 0.02, max(xs) + 0.02, max(ys) + 0.02)
+
+    def _upload_instances(self, groups, viewmodel, eye, f, r, u) -> None:
+        """groups: list of (center xyz, radius, [Instance][, kind]); viewmodel: [Instance].
+        Groups that cannot be on screen are dropped here, so the per-pixel loop stays short
+        (matters most for the CPU rasterizer)."""
         rows = []
-        gs, gr = [], []
+        gs, gr, grc = [], [], []
+        eye = np.asarray(eye, dtype=np.float64)
         for grp in groups:
             center, radius, insts = grp[0], grp[1], grp[2]
             kind = grp[3] if len(grp) > 3 else 0
             if len(gs) >= MAX_GROUPS or len(rows) + len(insts) > MAX_INST - 8:
                 break
+            rect = self._sphere_rect(center, float(radius), eye, f, r, u)
+            if rect is None:
+                continue
+            grc.append(rect)
             gs.append((float(center[0]), float(center[1]), float(center[2]), float(radius)))
             gr.append((float(len(rows)), float(len(insts)), 1.0 if kind else 0.0, 1.0 if kind == 2 else 0.0))
             rows.extend(insts)
@@ -305,8 +353,13 @@ class GLVoxelRenderer:
             pad = [(0.0, 0.0, 0.0, 0.0)] * (MAX_GROUPS - len(gs))
             p["gsph"].value = gs + pad
             p["grng"].value = gr + pad
+            p["grect"].value = grc + pad
         p["vmStart"].value = vm_start
         p["vmCount"].value = len(rows) - vm_start
+        vmr = [self._instance_rect(ins, eye, f, r, u) for ins in rows[vm_start:]]
+        if vmr:
+            p["vmRect"].value = (min(a[0] for a in vmr), min(a[1] for a in vmr),
+                                 max(a[2] for a in vmr), max(a[3] for a in vmr))
 
     # ---------------------------------------------------------------- map
     def upload_map(self, vmap) -> None:
@@ -337,7 +390,7 @@ class GLVoxelRenderer:
         f, r, u = camera_basis(fwd)
         p = self.prog
         if self.models is not None:
-            self._upload_instances(groups or [], viewmodel or [])
+            self._upload_instances(groups or [], viewmodel or [], eye, f, r, u)
             self.atlas_tex.use(1)
             self.inst_tex.use(2)
             p["atlas"].value = 1

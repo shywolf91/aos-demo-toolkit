@@ -44,6 +44,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--codec", default="auto", choices=("auto", "x264", "nvenc", "qsv", "amf", "vp9", "av1"),
                     help="video encoder: auto = first working GPU H.264 encoder (NVENC, Quick Sync, AMF), else x264; "
                          "vp9/av1 write .webm by default")
+    g = ap.add_argument_group("GPU-free rendering (servers)")
+    g.add_argument("--backend", choices=("auto", "gpu", "cpu"), default="auto",
+                   help="gpu, cpu (Mesa llvmpipe software OpenGL: no GPU needed, same picture) "
+                        "or auto (GPU if available, else CPU). Default auto")
+    g.add_argument("--threads", type=int, help="CPU mode: rasterizer threads (encoder gets half). Default: half the cores, max 8")
+    g.add_argument("--max-cpu", type=float, metavar="PCT",
+                   help="cap this render's average CPU at PCT%% of the whole machine (sleeps between frames)")
+    g.add_argument("--low-priority", dest="low_priority", action="store_true", default=None,
+                   help="run at idle priority (default in CPU mode)")
+    g.add_argument("--normal-priority", dest="low_priority", action="store_false",
+                   help="don't lower priority in CPU mode")
+    g.add_argument("--mesa", help="Windows CPU mode: path to Mesa's opengl32.dll (or set AOS_MESA_DLL)")
     ap.add_argument("--crf", type=int, default=20, help="quality on the x264 CRF scale (mapped for other codecs)")
     ap.add_argument("--preset", default="veryfast", help="x264 preset (x264 only)")
     a = ap.parse_args(argv)
@@ -88,7 +100,8 @@ def main(argv: list[str] | None = None) -> int:
     opts = RenderOptions(fps=a.fps, size=a.size, fov=a.fov, hud=not a.no_hud, crf=a.crf,
                          preset=a.preset, codec=a.codec, start=a.start, end=end, drop_floating=not a.no_debris,
                          models_dir=a.models, use_models=not a.no_models, viewmodel=not a.no_viewmodel, reveal=a.reveal, esp=a.esp,
-                         meta=_meta_path(a))
+                         meta=_meta_path(a), backend=a.backend, threads=a.threads, max_cpu=a.max_cpu,
+                         low_priority=a.low_priority, mesa_dll=a.mesa)
     if opts.meta:
         print(f"HP/ammo from {opts.meta}", file=sys.stderr)
     print(f"rendering {sess.name!r} (id {sess.pid}) -> {out}", file=sys.stderr)
@@ -97,8 +110,16 @@ def main(argv: list[str] | None = None) -> int:
     except NoPoseError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
+    except Exception as e:
+        from aos_render.headless.backend import BackendError
+        if isinstance(e, BackendError):
+            print(f"error: {e}", file=sys.stderr)
+            return 1
+        raise
     print(f"done: {res.out}  [{res.t_start:.1f}s -> {res.t_end:.1f}s, {res.frames} frames, "
-          f"stopped: {res.end_reason}, took {res.seconds:.0f}s]", file=sys.stderr)
+          f"stopped: {res.end_reason}, took {res.seconds:.0f}s, "
+          f"{res.frames / max(res.seconds, 1e-9):.1f} fps, avg CPU {res.cpu_seconds / max(res.seconds, 1e-9):.1f} cores "
+          f"(renderer, excl. ffmpeg)]", file=sys.stderr)
     return 0
 
 

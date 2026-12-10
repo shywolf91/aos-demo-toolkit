@@ -33,7 +33,7 @@ and a non-blocking **Piqueserver recorder script** with a hit sidecar.
 
 ## Quick start
 
-Requires **Python 3.11+**. Rendering also needs **ffmpeg** on `PATH` and an OpenGL 3.3 GPU.
+Requires **Python 3.11+**. Rendering also needs **ffmpeg** on `PATH`, and either an OpenGL 3.3 GPU or Mesa's llvmpipe for GPU-free servers (`--backend cpu`).
 
 ```powershell
 git clone https://github.com/shywolf91/aos-demo-toolkit

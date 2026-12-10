@@ -44,6 +44,11 @@ class RenderOptions:
     reveal: bool = False             # ghost players through walls (review aid, not game-accurate)
     esp: bool = False                # spectator ESP: box + name on every player (review aid)
     meta: str | None = None          # server recorder sidecar (.meta.json): HP/ammo/damage HUD
+    backend: str = "auto"            # "gpu", "cpu" (Mesa llvmpipe, no GPU needed) or "auto"
+    threads: int | None = None       # CPU mode: rasterizer + encoder threads (None = half the cores, max 8)
+    max_cpu: float | None = None     # CPU mode: average ceiling, % of the whole machine (None = no cap)
+    low_priority: bool | None = None # None = on in CPU mode, off on GPU
+    mesa_dll: str | None = None      # Windows CPU mode: path to Mesa's opengl32.dll
 
 
 @dataclass(slots=True)
@@ -54,6 +59,8 @@ class RenderResult:
     frames: int
     end_reason: str
     seconds: float
+    cpu_seconds: float = 0.0     # renderer process CPU time (all threads; ffmpeg excluded)
+    backend: str = ""
 
 
 class NoPoseError(RuntimeError):
@@ -93,7 +100,18 @@ def render_pov(demo: Demo, session: Session, out: str | Path, opts: RenderOption
         ws.apply(recs[ci])
         ci += 1
 
-    renderer = GLVoxelRenderer(opts.size, opts.fov, opts.fog_end)
+    renderer = GLVoxelRenderer(opts.size, opts.fov, opts.fog_end,
+                               backend=opts.backend, threads=opts.threads, mesa_dll=opts.mesa_dll)
+    from .backend import CpuLimiter, lower_priority
+    cpu_mode = renderer.backend.backend == "cpu"
+    print(f"renderer: {renderer.backend.backend.upper()} ({renderer.backend.renderer}"
+          + (f", {renderer.backend.threads} threads" if cpu_mode else "") + ")", file=sys.stderr)
+    if opts.low_priority if opts.low_priority is not None else cpu_mode:
+        lower_priority()
+    limiter = CpuLimiter.from_percent(opts.max_cpu) if opts.max_cpu else None
+    enc_threads = None
+    if cpu_mode:
+        enc_threads = max(1, (renderer.backend.threads or 2) // 2)
     models = None
     if opts.use_models:
         from .kv6 import find_model_dir
@@ -121,10 +139,13 @@ def render_pov(demo: Demo, session: Session, out: str | Path, opts: RenderOption
     black = np.zeros((opts.size[1], opts.size[0], 3), dtype=np.uint8)
     last_frame = black
     t_wall = time.perf_counter()
+    t_cpu = time.process_time()
     out = Path(out)
     with FFmpegWriter(out, opts.size, opts.fps, crf=opts.crf, preset=opts.preset,
-                      codec=opts.codec) as ff:
+                      codec=opts.codec, threads=enc_threads) as ff:
         for k in range(nframes):
+            if limiter is not None:
+                limiter.tick()
             T = t_start + k / opts.fps
             while ci < n and recs[ci].t <= T:
                 ws.apply(recs[ci])
@@ -223,7 +244,7 @@ def render_pov(demo: Demo, session: Session, out: str | Path, opts: RenderOption
                 progress(k + 1, nframes, time.perf_counter() - t_wall)
 
     renderer.release()
-    return RenderResult(out, t_start, t_end, nframes, end_reason, time.perf_counter() - t_wall)
+    return RenderResult(out, t_start, t_end, nframes, end_reason, time.perf_counter() - t_wall, cpu_seconds=time.process_time() - t_cpu, backend=renderer.backend.backend)
 
 
 def _bright(rgb: int) -> tuple[int, int, int]:
