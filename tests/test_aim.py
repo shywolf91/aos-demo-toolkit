@@ -200,3 +200,31 @@ def test_observer_sample_windows():
         assert np.isfinite(T["omega"]).all() and np.isfinite(T["aim_err_victim"]).all()
         assert T["omega"].max() < 20000          # no arrival-burst artefacts
         assert w.summary["aim_err_at_kill"] < 15 # aim kills: crosshair is near the victim
+
+
+def test_sessions_split_a_reused_name_slot():
+    """The same pid and name, left and rejoined, is two sessions; by-name pools them."""
+    def extra(k: int, t: float):
+        if k == 40:
+            return [kill_action(t + 0.001, 2, 1, 1)]
+        if k == 60:
+            return [player_left(t + 0.002, 1), create_player(t + 0.003, 1, 0, KILLER, "Killer")]
+        return []
+
+    rep = aim.extract_kill_windows(_duel([0.0] * 130, 100, extra=extra))
+    a, b = rep.windows
+    assert a.killer_name == b.killer_name == "Killer" and a.session != b.session
+    assert a.session >= 0 and b.session >= 0
+    assert a.summary["session"] == a.session
+    by_sess = aim.player_table(rep, clean_only=False)
+    assert len(by_sess) == 2 and {r["session"] for r in by_sess} == {a.session, b.session}
+    pooled = aim.player_table(rep, clean_only=False, by="name")
+    assert len(pooled) == 1 and pooled[0]["kills"] == 2
+
+
+def test_duplicate_kill_action_dropped():
+    def extra(k: int, t: float):
+        return [kill_action(t + 0.05, 2, 1, 0)] if k == 40 else []     # repeat 50 ms later
+
+    rep = aim.extract_kill_windows(_duel([0.0] * 80, 40, extra=extra))
+    assert len(rep.windows) == 1 and rep.skipped_kills == 1

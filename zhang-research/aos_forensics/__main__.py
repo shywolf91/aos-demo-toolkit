@@ -32,13 +32,15 @@ def _cmd_aim(args: argparse.Namespace) -> int:
             reasons[r] = reasons.get(r, 0) + 1
     if reasons:
         print("  not clean: " + ", ".join(f"{k} {v}" for k, v in sorted(reasons.items(), key=lambda x: -x[1])))
-    rows = aim.player_table(rep)
-    print(f"\n{'player':<20} {'kills':>5} {'hs%':>5} {'err@kill':>8} {'peak_w':>7} "
+    rows = aim.player_table(rep, by="name" if args.by_name else "session")
+    print(f"\n{'player (pid, first-last s)':<34} {'kills':>5} {'hs%':>5} {'err@kill':>8} {'peak_w':>7} "
           f"{'snap':>4} {'occl':>4} {'pre':>4}")
     for r in rows[: args.top]:
         def f(v: object, spec: str) -> str:
             return format(v, spec) if isinstance(v, (int, float)) and not (isinstance(v, float) and math.isnan(v)) else "-"
-        print(f"{r['player'][:20]:<20} {r['kills']:>5} {f(100 * r['headshot_ratio'], '5.0f')} "
+        label = (r["player"][:14] if args.by_name else
+                 f"{r['player'][:14]} (#{r['pid']}, {r['t_first']:.0f}-{r['t_last']:.0f})")
+        print(f"{label:<34} {r['kills']:>5} {f(100 * r['headshot_ratio'], '5.0f')} "
               f"{f(r['med_aim_err_kill'], '8.2f')} {f(r['med_peak_omega'], '7.0f')} "
               f"{r['snap_lock']:>4} {r['occluded_track']:>4} {r['preaim']:>4}")
     flagged = sorted((w for w in clean if w.summary.get("flags")),
@@ -64,6 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--melee", action="store_true", help="also include spade kills")
     a.add_argument("--no-occlusion", action="store_true", help="skip live-map raycasts")
     a.add_argument("--top", type=int, default=15)
+    a.add_argument("--by-name", action="store_true", help="pool the player table by name instead of session")
     a.set_defaults(fn=_cmd_aim)
     args = ap.parse_args(argv)
     return args.fn(args)
