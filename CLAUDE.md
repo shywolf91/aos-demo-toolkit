@@ -92,7 +92,7 @@ EOF     : no footer; a truncated final record = crash/kill mid-write, tolerate i
 9. **float32 timestamps lose precision:** about 1 ms ULP after ~2.3 h (long-session sample). Do Δt math in float64 after reading, and don't accumulate float32.
 10. **`aos_replay/playback.py` is Python 2** (`ord(data[0])`, str packing). Port it before reusing it.
 11. **The recorder targets Piqueserver (Python 3)**, as decided 2026-12-08. Ask for the real Piqueserver install path. `piqueserver_recorder` runs on the server's interpreter, which may predate 3.11. It is the only code exempt from the 3.11+ rule: it avoids 3.10+ syntax and uses only stdlib + pyspades/piqueserver.
-12. Extension packets appear in real demos: 31 (EP handshake init, 5 B), 33 (version get), 60 (ExtInfo, e.g. ext 192 + undocumented 0xE8). Pass them through untouched.
+12. Extension packets appear in real demos: 31 (EP handshake init, 5 B), 33 (version get), 60 (ExtInfo, e.g. ext 192 + undocumented 0xE8). Pass them through untouched. Piqueserver sends 31 **between MapChunks** (right after the first batch), so a map download ends only at a packet outside `MAP_TRANSFER_PASSTHROUGH` (use `WorldState.map_ends_at`).
 
 ## Reference material
 

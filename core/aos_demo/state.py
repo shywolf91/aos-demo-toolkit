@@ -86,12 +86,23 @@ class WorldState:
         except VXLDecodeError:
             self.unknown += 1
 
+    def map_ends_at(self, pid: int) -> bool:
+        """True if a packet with this id ends the map download in progress.
+
+        Any packet other than MapChunk does, except the handshake/extension
+        packets a server may send while chunks are still arriving.
+        """
+        s = self._stream
+        if s is None or pid == P.MAP_CHUNK:
+            return False
+        return s.done or pid not in P.MAP_TRANSFER_PASSTHROUGH
+
     def apply(self, rec: Record) -> None:
         d = rec.data
         if not d:
             return
         pid = d[0]
-        if self._stream is not None and pid != P.MAP_CHUNK:
+        if self.map_ends_at(pid):
             self.finish_map()
         h = _HANDLERS.get(pid)
         if h is None:

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import struct
+import zlib
+
 import numpy as np
 import pytest
 
@@ -7,7 +10,7 @@ from aos_demo.reader import parse_demo, serialize_demo
 from aos_demo.state import new_state
 from aos_demo.timeline import build_tracks, find_session, list_sessions, slerp
 from aos_demo.vxl import VXLMap, cube_line, decode_vxl
-from tests.fixtures.synth import flat_vxl, simple_demo
+from tests.fixtures.synth import create_player, flat_vxl, rec, simple_demo, state_data
 
 
 def test_roundtrip_bytes():
@@ -102,3 +105,33 @@ def test_aos_text_codec():
     assert text.encode(text.decode(raw)) == raw
     assert text.encode("Привет") == b"\xff" + "Привет".encode()
     assert text.decode(text.encode("\xa0x")) == "\xa0x"
+
+
+def _chunked_map(raw: bytes, piece: int = 256) -> list:
+    comp = zlib.compress(raw, 9)
+    out = [rec(0.1, bytes([18]) + struct.pack("<I", len(raw)))]
+    out += [rec(0.1, bytes([19]) + comp[i:i + piece]) for i in range(0, len(comp), piece)]
+    assert len(out) >= 3
+    return out
+
+
+def test_handshake_during_map_transfer():
+    """Piqueserver sends HandShakeInit (31) after the first chunks; the map must survive it."""
+    from aos_demo.reader import Demo
+    recs = _chunked_map(flat_vxl(60))
+    recs.insert(2, rec(0.15, bytes([31, 1, 2, 3, 4])))
+    recs.insert(3, rec(0.15, bytes([60, 0])))
+    recs += [state_data(0.2, own=7), create_player(0.5, 1, 0, (100.5, 100.5, 57.75), "Alice")]
+    ws = new_state(Demo(1, 3, recs))
+    ws.apply_all(recs)
+    assert ws.unknown == 0 and ws.map_epoch == 1
+    assert ws.map.solid[300, 300, 60] and not ws.map.solid[300, 300, 59]
+    assert ws.own_pid == 7 and ws.players[1].name == "Alice"
+
+
+def test_game_packet_still_ends_truncated_map():
+    from aos_demo.reader import Demo
+    recs = _chunked_map(flat_vxl(60))[:2] + [state_data(0.2)]
+    ws = new_state(Demo(1, 3, recs))
+    ws.apply_all(recs)
+    assert ws._stream is None and ws.map is None and ws.unknown == 1

@@ -35,6 +35,13 @@ INTEL_DROP = 25
 RESTOCK = 26
 FOG_COLOR = 27
 WEAPON_RELOAD = 28
+HANDSHAKE_INIT = 31
+VERSION_GET = 33
+EXT_INFO = 60
+
+# Sent by the server while a map is still downloading (Piqueserver sends
+# HandShakeInit right after the first chunks); they don't end the map.
+MAP_TRANSFER_PASSTHROUGH = frozenset({HANDSHAKE_INIT, VERSION_GET, EXT_INFO})
 
 TEAM_SPECTATOR = -1
 WEAPONS = {0: "Rifle", 1: "SMG", 2: "Shotgun"}

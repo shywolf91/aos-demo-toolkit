@@ -161,7 +161,7 @@ def collect(demo: Demo, t0: float | None = None, t1: float | None = None, pose_h
             continue
         pid = d[0]
         # a map finishes loading lazily; detect a new epoch before handling this record
-        if ws._stream is not None and pid != P.MAP_CHUNK:
+        if ws.map_ends_at(pid):
             close_epoch(r.t)       # stale map -> its end state (before the new one replaces it)
             ws.finish_map()
         if ws.map_epoch != cur_epoch and ws.map is not None:
