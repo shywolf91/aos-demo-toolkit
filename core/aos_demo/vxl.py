@@ -88,11 +88,18 @@ class MapStream:
         self._z = zlib.decompressobj()
         self._parts: list[bytes] = []
         self.done = False
+        self.broken = False
 
     def feed(self, chunk: bytes) -> None:
         if self.done:
             return
-        self._parts.append(self._z.decompress(chunk))
+        try:
+            self._parts.append(self._z.decompress(chunk))
+        except zlib.error:
+            # recording began mid-transfer: no zlib header, so this map can't be rebuilt; wait for the next MapStart
+            self.broken = True
+            self.done = True
+            return
         if self._z.eof:
             self.done = True
 

@@ -68,7 +68,11 @@ class NoPoseError(RuntimeError):
 
 
 def render_pov(demo: Demo, session: Session, out: str | Path, opts: RenderOptions | None = None,
-               progress: Callable[[int, int, float], None] | None = None) -> RenderResult:
+               progress: Callable[[int, int, float], None] | None = None,
+               prestate=None, renderer=None) -> RenderResult:
+    """prestate: (world state, next record index) already replayed to at or before the start, so a batch
+    walks each demo once instead of from the top for every clip. renderer: an open GLVoxelRenderer to reuse
+    (the caller releases it). Both are optional; without them this works exactly as before."""
     opts = opts or RenderOptions()
     pid = session.pid
     t_start = session.first_pose if session.first_pose is not None else session.t_join
@@ -91,17 +95,22 @@ def render_pov(demo: Demo, session: Session, out: str | Path, opts: RenderOption
             "If this is the demo's own recorder, its position is never sent back to it "
             "by the server, so its POV cannot be reconstructed.")
 
-    ws = new_state(demo)
-    ws.drop_floating = opts.drop_floating
     recs = demo.records
     n = len(recs)
-    ci = 0
+    if prestate is not None:
+        ws, ci = prestate
+    else:
+        ws = new_state(demo)
+        ws.drop_floating = opts.drop_floating
+        ci = 0
     while ci < n and recs[ci].t <= t_start:
         ws.apply(recs[ci])
         ci += 1
 
-    renderer = GLVoxelRenderer(opts.size, opts.fov, opts.fog_end,
-                               backend=opts.backend, threads=opts.threads, mesa_dll=opts.mesa_dll)
+    own_renderer = renderer is None
+    if own_renderer:
+        renderer = GLVoxelRenderer(opts.size, opts.fov, opts.fog_end,
+                                   backend=opts.backend, threads=opts.threads, mesa_dll=opts.mesa_dll)
     from .backend import CpuLimiter, lower_priority
     cpu_mode = renderer.backend.backend == "cpu"
     print(f"renderer: {renderer.backend.backend.upper()} ({renderer.backend.renderer}"
@@ -243,7 +252,8 @@ def render_pov(demo: Demo, session: Session, out: str | Path, opts: RenderOption
             if progress is not None and (k % 30 == 0 or k == nframes - 1):
                 progress(k + 1, nframes, time.perf_counter() - t_wall)
 
-    renderer.release()
+    if own_renderer:
+        renderer.release()
     return RenderResult(out, t_start, t_end, nframes, end_reason, time.perf_counter() - t_wall, cpu_seconds=time.process_time() - t_cpu, backend=renderer.backend.backend)
 
 

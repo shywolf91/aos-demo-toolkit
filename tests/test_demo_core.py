@@ -135,3 +135,18 @@ def test_game_packet_still_ends_truncated_map():
     ws = new_state(Demo(1, 3, recs))
     ws.apply_all(recs)
     assert ws._stream is None and ws.map is None and ws.unknown == 1
+
+
+def test_recording_that_starts_mid_map_transfer():
+    """A capture can begin halfway through a map download: the first chunks it holds have no zlib
+    header. That map can't be rebuilt, but the stream must not raise, and the next map must load."""
+    from aos_demo.reader import Demo
+    first = _chunked_map(flat_vxl(50))
+    recs = first[2:]                                   # no MapStart, no first chunk: headerless deflate data
+    recs += [state_data(0.2, own=7)]
+    recs += _chunked_map(flat_vxl(60))                # then a normal, complete map change
+    recs += [state_data(1.2, own=7)]
+    ws = new_state(Demo(1, 3, recs))
+    ws.apply_all(recs)
+    assert ws.map_epoch == 1
+    assert ws.map.solid[300, 300, 60] and not ws.map.solid[300, 300, 59]

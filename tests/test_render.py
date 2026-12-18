@@ -92,3 +92,27 @@ def test_damage_from_straight_above_has_no_direction():
     pose = SimpleNamespace(pos=np.array([10.0, 10.0, 5.0]), ori=np.array([1.0, 0.0, 0.0]))
     _apply_player_state(info, meta.player_state(1), SimpleNamespace(t_join=0.0), 1.1, pose)
     assert info.damage[0][1] is None
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
+def test_render_from_prestate_matches_fresh(tmp_path: Path):
+    """A batch can replay a demo once and hand each clip a copy of the state plus a shared renderer;
+    the video must be identical to a render that replays from the top."""
+    import copy
+    from aos_demo.state import new_state
+    from aos_render.headless.gl_renderer import GLVoxelRenderer
+    from aos_render.headless.pov import RenderOptions, render_pov
+    d = simple_demo()
+    sess = find_session(d, "Alice")
+    opts = RenderOptions(fps=10, size=(160, 90), start=1.0, end=2.5, hud=False)
+    render_pov(d, sess, tmp_path / "fresh.mp4", opts)
+    ws, ci = new_state(d), 0
+    while ci < len(d.records) and d.records[ci].t <= 0.5:
+        ws.apply(d.records[ci])
+        ci += 1
+    r = GLVoxelRenderer(opts.size, opts.fov, opts.fog_end)
+    for name in ("a.mp4", "b.mp4"):                    # the renderer is reused across clips
+        render_pov(d, sess, tmp_path / name, opts, prestate=(copy.deepcopy(ws), ci), renderer=r)
+    r.release()
+    fresh = (tmp_path / "fresh.mp4").read_bytes()
+    assert (tmp_path / "a.mp4").read_bytes() == fresh == (tmp_path / "b.mp4").read_bytes()
